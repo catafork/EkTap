@@ -58,6 +58,11 @@ declare class NDEFReader extends EventTarget {
     listener: (event: Event) => void,
     options?: boolean | AddEventListenerOptions,
   ): void;
+  addEventListener(
+    type: string,
+    listener: EventListenerOrEventListenerObject | null,
+    options?: boolean | AddEventListenerOptions,
+  ): void;
 }
 
 interface Window {

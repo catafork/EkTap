@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { LAB_PAYLOAD_BYTES, buildLabPayload, utf8ByteLength } from '../../shared/labPayload';
+import { utf8ByteLength } from '../../shared/bytes';
+import { LAB_PAYLOAD_BYTES, buildLabPayload } from '../../shared/labPayload';
 
 /** How long to wait for the read-back event after a write before calling it a failure. */
 const VERIFY_TIMEOUT_MS = 10_000;

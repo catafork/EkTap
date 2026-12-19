@@ -1,17 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { LAB_PAYLOAD_BYTES, buildLabPayload, utf8ByteLength } from './labPayload';
-
-describe('utf8ByteLength', () => {
-  it('counts ascii as one byte each', () => {
-    expect(utf8ByteLength('abc')).toBe(3);
-  });
-
-  it('counts multi-byte code points', () => {
-    expect(utf8ByteLength('\u00e9')).toBe(2);
-    expect(utf8ByteLength('\u0915')).toBe(3);
-    expect(utf8ByteLength('\u{1f600}')).toBe(4);
-  });
-});
+import { utf8ByteLength } from './bytes';
+import { LAB_PAYLOAD_BYTES, buildLabPayload } from './labPayload';
 
 describe('buildLabPayload', () => {
   it('is exactly LAB_PAYLOAD_BYTES bytes', () => {

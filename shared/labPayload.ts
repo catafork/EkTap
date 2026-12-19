@@ -1,9 +1,8 @@
 /**
  * Fixed-size JSON payload used by /lab to test NFC tag write/read round trips.
- *
- * Pure: no DOM, no Node. The byte length is computed by hand because
- * TextEncoder is not available in this project's shared type environment.
  */
+
+import { utf8ByteLength } from './bytes';
 
 /** Exact UTF-8 byte length of every payload buildLabPayload returns. */
 export const LAB_PAYLOAD_BYTES = 350;
@@ -11,19 +10,6 @@ export const LAB_PAYLOAD_BYTES = 350;
 const PAYLOAD_VERSION = 1;
 const PAYLOAD_APP = 'ektap-lab';
 const PAD_CHAR = 'x';
-
-/** UTF-8 byte length of a string. */
-export function utf8ByteLength(value: string): number {
-  let bytes = 0;
-  for (const character of value) {
-    const codePoint = character.codePointAt(0) ?? 0;
-    if (codePoint < 0x80) bytes += 1;
-    else if (codePoint < 0x800) bytes += 2;
-    else if (codePoint < 0x10000) bytes += 3;
-    else bytes += 4;
-  }
-  return bytes;
-}
 
 /**
  * Build a JSON text record of exactly LAB_PAYLOAD_BYTES UTF-8 bytes.
