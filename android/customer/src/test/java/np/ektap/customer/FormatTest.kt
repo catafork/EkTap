@@ -2,6 +2,8 @@ package np.ektap.customer
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
 
 class FormatTest {
     @Test
@@ -18,5 +20,15 @@ class FormatTest {
     fun cardNumberInGroupsOfFour() {
         assertEquals("04DE 0000 0000 0001", cardNumber("04DE000000000001"))
         assertEquals("04A1 B2", cardNumber("04A1B2"))
+    }
+
+    @Test
+    fun activityDayHeadings() {
+        val today = LocalDate.of(2026, 12, 20)
+        val utc = ZoneId.of("UTC")
+        assertEquals("Today", dayText("2026-12-20T08:00:00.000Z", today, utc))
+        assertEquals("Yesterday", dayText("2026-12-19T23:59:00.000Z", today, utc))
+        assertEquals("12 Dec", dayText("2026-12-12T08:00:00.000Z", today, utc))
+        assertEquals("3 Jan 2025", dayText("2025-01-03T08:00:00.000Z", today, utc))
     }
 }

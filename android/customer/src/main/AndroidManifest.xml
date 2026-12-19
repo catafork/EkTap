@@ -29,6 +29,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="np.ektap.customer" android:host="signed-in" />
             </intent-filter>
+            <!-- The page eSewa and Khalti return to sends the passenger back here (Config.PAID_RETURN). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="np.ektap.customer" android:host="paid" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

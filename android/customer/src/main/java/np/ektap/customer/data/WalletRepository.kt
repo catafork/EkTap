@@ -32,13 +32,25 @@ class WalletRepository {
         .build()
         .create(WalletApi::class.java)
 
+    /** The ticket the website left for [state], or null while the passenger hasn't signed in there. */
+    suspend fun waitingTicket(state: String): String? = try {
+        api.appTicket(state).ticket
+    } catch (e: HttpException) {
+        if (e.code() == 404) null else throw e
+    }
+
     suspend fun wallet(): Wallet = signedIn { api.wallet(it) }
 
     suspend fun linkCard(number: String): LinkedCard = signedIn { api.linkCard(it, LinkCardRequest(number)) }
 
-    /** One request id per tap, so a retry never adds the money twice. */
-    suspend fun topUp(cardId: String, amountPaisa: Long, requestId: String = UUID.randomUUID().toString()): Long =
-        signedIn { api.topUp(it, TopUpRequest(cardId, amountPaisa, requestId)) }.balancePaisa
+    suspend fun startPayment(cardId: String, amountPaisa: Long, provider: String): StartedPayment =
+        signedIn { api.startPayment(it, PaymentRequest(cardId, amountPaisa, provider)) }
+
+    suspend fun payment(id: String): Payment = signedIn { api.payment(it, id) }
+
+    /** Demo money, no payment behind it. One request id per tap, so a retry never adds it twice. */
+    suspend fun demoTopUp(cardId: String, amountPaisa: Long, requestId: String = UUID.randomUUID().toString()): Long =
+        signedIn { api.demoTopUp(it, DemoTopUpRequest(cardId, amountPaisa, requestId)) }.balancePaisa
 
     /** Calls with the signed-in passenger's Clerk session token. */
     private suspend fun <T> signedIn(call: suspend (String) -> T): T {

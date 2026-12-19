@@ -29,32 +29,41 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        vm.collectWebSignIn()
+        vm.checkPayment(returned = false)
         // Reader mode only while the app is on screen: a tap reads the card's number, nothing more.
         CardReader.enable(this) { number -> runOnUiThread { vm.onCardTapped(number) } }
     }
 
     override fun onPause() {
+        vm.stopCollecting()
         CardReader.disable(this)
         super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleSignInReturn(intent)
+        handleReturn(intent)
     }
 
-    /** The website's Open EkTap button comes back as np.ektap.customer://signed-in?ticket=… */
-    private fun handleSignInReturn(intent: Intent?) {
+    /**
+     * The website's Open EkTap button comes back as np.ektap.customer://signed-in?ticket=…,
+     * and eSewa's or Khalti's page, through the server, as np.ektap.customer://paid?payment=…
+     */
+    private fun handleReturn(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.toString().startsWith(Config.SIGNED_IN_RETURN)) {
+        val link = uri.toString()
+        if (link.startsWith(Config.SIGNED_IN_RETURN)) {
             vm.finishWebSignIn(uri.getQueryParameter("ticket"), uri.getQueryParameter("state"))
+        } else if (link.startsWith(Config.PAID_RETURN)) {
+            vm.checkPayment(returned = true)
         }
         intent.data = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) handleSignInReturn(intent)
+        if (savedInstanceState == null) handleReturn(intent)
         enableEdgeToEdge()
         setContent {
             EkTapTheme {
