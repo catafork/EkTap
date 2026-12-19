@@ -13,6 +13,12 @@ moment of display, never before.
 
 ## Cards and crypto
 
+- **Cards are ID-only for now.** A reader takes the card's id and nothing
+  else. The balance is the card's `CARD_FLOAT` account in the ledger.
+- **Card ids are uppercase hex without separators**, like
+  `04DE000000000001`.
+- **Signed cards are a later upgrade.** The rest of this section is for
+  them, and the code in `shared/` stays ready for it.
 - Card data is **SIGNED with ECDSA P-256, not encrypted**. Anyone can
   read a card; only we can issue one.
 - **Never put a name, phone number or ID number on a card.** A card
@@ -24,7 +30,9 @@ moment of display, never before.
 
 ## Where code lives
 
-- `src/` React client
+- `src/` React client. **It shows data only.**
+- `android/` the conductor app. **It is the only reader.** The browser
+  never reads a card or takes a fare.
 - `server/` Express app
 - `shared/` pure logic used by both. **No DOM and no Node imports.**
 - `api/` Vercel entry that exports the Express app
@@ -34,8 +42,13 @@ client nor the server reimplements it.
 
 ## Offline
 
-`/reader` must work with **zero internet after the first load**. Every
-change to the reader path gets checked against that.
+The **Android app** must work with **zero internet after its first
+sync**. Every change to the app, or to the `/api/sync` routes it uses,
+gets checked against that. Taps can arrive hours late and in any order.
+
+## Migrations
+
+**Only add new migrations.** Never edit one that is already merged.
 
 ## Code style
 

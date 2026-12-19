@@ -22,6 +22,13 @@
       "when": 1797682013764,
       "tag": "0002_conductor_reader",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797683926263,
+      "tag": "0003_trip_owner",
+      "breakpoints": true
     }
   ]
 }

@@ -7,6 +7,7 @@ import {
   baseFarePaisa,
   discountedFarePaisa,
   fareTableFor,
+  findFareTable,
   groupFarePaisa,
   maxBaseFarePaisa,
   maxGroupFarePaisa,
@@ -153,6 +154,13 @@ describe('maxGroupFarePaisa', () => {
         }
       }
     }
+  });
+});
+
+describe('findFareTable', () => {
+  it('answers null for a date or region with no fares', () => {
+    expect(findFareTable('KATHMANDU_VALLEY', Date.UTC(2020, 0, 1) / 1000)).toBeNull();
+    expect(findFareTable('POKHARA', Date.UTC(2026, 0, 1) / 1000)).toBeNull();
   });
 });
 

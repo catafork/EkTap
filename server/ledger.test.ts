@@ -1,9 +1,10 @@
 import { eq, sql } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cards, devices, ledgerEntries, ledgerTransactions, topups } from './db/schema.js';
 import { createTestDb } from './db/testDb.js';
 import { postTransaction, reverseTransaction } from './ledger.js';
 import type { LedgerEntry, LedgerPosting } from './ledger.js';
+import { unbalancedTransactions } from './testApi.js';
 
 let db: Awaited<ReturnType<typeof createTestDb>>;
 
@@ -15,6 +16,10 @@ beforeAll(async () => {
   await db
     .insert(devices)
     .values({ id: 'D1', vehicleId: 'DEMO-BUS-1', driverName: 'Demo driver', publicKey: 'K1' });
+});
+
+afterEach(async () => {
+  expect(await unbalancedTransactions(db)).toEqual([]);
 });
 
 const FARE: LedgerEntry[] = [

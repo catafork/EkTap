@@ -25,8 +25,9 @@ const KOSHI_OPERATOR = 'KOSHI-FLEET';
 // charged at Kathmandu Valley fares.
 const DEMO_FARE_REGION = KATHMANDU_VALLEY_DIESEL_PETROL.region;
 
-/** Printed on Koshi Fleet's sticker. A conductor phone pairs with one of its buses. */
+/** Printed on each operator's sticker. A conductor phone pairs with one of its vehicles. */
 export const DEMO_PAIRING_CODE = 'DEMO01';
+export const DEMO_TEMPO_PAIRING_CODE = 'DEMO02';
 
 const DEMO_TIER_EXPIRY = new Date(Date.UTC(2030, 0, 1));
 
@@ -95,6 +96,7 @@ export async function insertDemoData(db: Db, users: DemoUserIds): Promise<void> 
           name: 'Biratnagar Tempo (Solo)',
           ownerId: users.tempoOwner,
           isDemo: true,
+          pairingCode: DEMO_TEMPO_PAIRING_CODE,
         },
         {
           id: KOSHI_OPERATOR,

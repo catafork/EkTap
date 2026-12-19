@@ -1,79 +1,32 @@
-import { randomUUID } from 'node:crypto';
-import type { Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { and, eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import { createApp } from './app.js';
-import { DEMO_CARDS, DEMO_PAIRING_CODE } from './db/demoData.js';
-import { devices, ledgerEntries, trips } from './db/schema.js';
-import { createTestDb } from './db/testDb.js';
+import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
+import { anomalies, cards, devices, ledgerEntries, readerEvents, trips } from './db/schema.js';
+import { closeForgottenTrips } from './reader.js';
+import { balance, earned, pair, startTestApi, sync, tapAt, unbalancedTransactions } from './testApi.js';
+import type { TapType, TestApi } from './testApi.js';
 
 const [REGULAR, STUDENT, , BLOCKED] = DEMO_CARDS;
 
-let server: Server | undefined;
+let api: TestApi;
 
-afterEach(() => {
-  server?.close();
-  server = undefined;
+/** The real app on a fresh database. */
+async function start() {
+  api = await startTestApi();
+  return api;
+}
+
+afterEach(async () => {
+  const unbalanced = await unbalancedTransactions(api.db);
+  await api.close();
+  expect(unbalanced).toEqual([]);
 });
 
-async function start() {
-  const db = await createTestDb();
-  const app = createApp(db, async () => null);
-  await new Promise<void>((resolve) => {
-    server = app.listen(0, () => resolve());
-  });
-  const { port } = server!.address() as AddressInfo;
-  const call = (path: string, init: RequestInit & { token?: string } = {}) =>
-    fetch(`http://localhost:${port}/api${path}`, {
-      ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(init.token === undefined ? {} : { Authorization: `Bearer ${init.token}` }),
-      },
-    });
-  return { db, call };
-}
-
-async function pair(call: Awaited<ReturnType<typeof start>>['call'], busId = 'DEMO-BUS-1') {
-  const res = await call('/auth/device', {
-    method: 'POST',
-    body: JSON.stringify({ code: DEMO_PAIRING_CODE, busId, conductorName: 'Ram' }),
-  });
-  expect(res.status).toBe(200);
-  return (await res.json()) as { token: string; deviceId: string; bus: { id: string } };
-}
-
+/** A tap on a fixed day, one minute after the last one. */
 let clock = Date.UTC(2026, 5, 1, 8);
-
-function tap(type: string, cardUid: string, odometerKm: number, extra: Record<string, unknown> = {}) {
+function tap(type: TapType, cardUid: string, odometerKm: number, extra: Record<string, unknown> = {}) {
   clock += 60_000;
-  return {
-    clientId: randomUUID(),
-    type,
-    cardUid,
-    tripClientId: 'shift-trip-1',
-    odometerKm,
-    lat: 27.7,
-    lng: 85.3,
-    deviceTs: new Date(clock).toISOString(),
-    ts: clock,
-    ...extra,
-  };
-}
-
-async function sync(call: Awaited<ReturnType<typeof start>>['call'], token: string, events: unknown[]) {
-  const res = await call('/sync/events', { method: 'POST', token, body: JSON.stringify({ events }) });
-  expect(res.status).toBe(200);
-  return (await res.json()) as {
-    results: { clientId: string; status: string; serverFare?: number }[];
-    staleClosed: number;
-  };
-}
-
-async function balance(call: Awaited<ReturnType<typeof start>>['call'], token: string, uid: string) {
-  const res = await call(`/sync/card/${uid}`, { token });
-  return ((await res.json()) as { balancePaisa: number }).balancePaisa;
+  return tapAt(new Date(clock), type, cardUid, odometerKm, extra);
 }
 
 describe('pairing', () => {
@@ -89,7 +42,7 @@ describe('pairing', () => {
 
   it('pairs a phone and refuses a bus of another operator', async () => {
     const { call } = await start();
-    const paired = await pair(call);
+    const paired = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     expect(paired.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'DEMO-BUS-1', routeName: 'Demo route 1' });
     const res = await call('/auth/device', {
       method: 'POST',
@@ -102,7 +55,7 @@ describe('pairing', () => {
     const { db, call } = await start();
     expect((await call('/sync/state')).status).toBe(401);
     expect((await call('/sync/state', { token: 'forged' })).status).toBe(401);
-    const { token, deviceId } = await pair(call);
+    const { token, deviceId } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     expect((await call('/sync/state', { token })).status).toBe(200);
     await db.update(devices).set({ status: 'REVOKED' }).where(eq(devices.id, deviceId));
     expect((await call('/sync/state', { token })).status).toBe(403);
@@ -112,7 +65,7 @@ describe('pairing', () => {
 describe('state and cards', () => {
   it('sends the route, the shared fare table, the rules and every card', async () => {
     const { call } = await start();
-    const { token } = await pair(call);
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const state: any = await (await call('/sync/state', { token })).json();
     expect(state.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'DEMO-BUS-1', operatorName: 'Koshi Fleet' });
     expect(state.route.stops[0]).toMatchObject({ seq: 1, name: 'Kalanki', kmFromStart: 0 });
@@ -129,7 +82,7 @@ describe('state and cards', () => {
 
   it('looks up one card by tag serial, never with a name', async () => {
     const { call } = await start();
-    const { token } = await pair(call);
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const card = (await (await call(`/sync/card/${REGULAR.tagSerial}`, { token })).json()) as {
       passengerName: string | null;
     };
@@ -142,7 +95,7 @@ describe('state and cards', () => {
 describe('taps', () => {
   it('charges the shared fare for the distance and splits it in the ledger', async () => {
     const { db, call } = await start();
-    const { token, deviceId } = await pair(call);
+    const { token, deviceId } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const on = tap('ON', STUDENT.tagSerial, 1.0);
     const off = tap('OFF', STUDENT.tagSerial, 8.0, { fare: 1400 });
     const { results } = await sync(call, token, [on, off]);
@@ -164,7 +117,7 @@ describe('taps', () => {
 
   it('processes a resent tap once', async () => {
     const { call } = await start();
-    const { token } = await pair(call);
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const on = tap('ON', REGULAR.tagSerial, 0);
     const off = tap('OFF', REGULAR.tagSerial, 3);
     await sync(call, token, [on, off]);
@@ -175,7 +128,7 @@ describe('taps', () => {
 
   it('puts taps in time order, whatever order they arrive in', async () => {
     const { call } = await start();
-    const { token } = await pair(call);
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const on = tap('ON', REGULAR.tagSerial, 0);
     const off = tap('OFF', REGULAR.tagSerial, 12);
     const { results } = await sync(call, token, [off, on]);
@@ -185,7 +138,7 @@ describe('taps', () => {
 
   it('records an unknown card and a tap-off with nothing open, and charges nothing', async () => {
     const { call } = await start();
-    const { token } = await pair(call);
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const { results } = await sync(call, token, [tap('ON', 'FFFF', 0), tap('OFF', REGULAR.tagSerial, 4)]);
     expect(results.map((r) => r.status)).toEqual(['unknown_card', 'no_open_trip']);
     expect(await balance(call, token, REGULAR.tagSerial)).toBe(20000);
@@ -193,7 +146,7 @@ describe('taps', () => {
 
   it('closes a trip left open at its minimum fare when the card boards again', async () => {
     const { call } = await start();
-    const { token } = await pair(call);
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const first = await sync(call, token, [tap('ON', REGULAR.tagSerial, 0)]);
     expect(first.staleClosed).toBe(0);
     const second = await sync(call, token, [tap('ON', REGULAR.tagSerial, 9)]);
@@ -203,22 +156,273 @@ describe('taps', () => {
 
   it('closes a ride with END like a tap-off', async () => {
     const { call } = await start();
-    const { token } = await pair(call);
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const on = tap('ON', REGULAR.tagSerial, 0);
     const end = tap('END', REGULAR.tagSerial, 25);
     const { results } = await sync(call, token, [on, end]);
     expect(results[1]).toEqual({ clientId: end.clientId, status: 'accepted', serverFare: 5000 });
   });
+});
 
-  it('rejects a malformed batch whole', async () => {
+const HOUR_MS = 60 * 60_000;
+const TEMPO_OPERATOR = 'BRT-TEMPO';
+const BUS_OPERATOR = 'KOSHI-FLEET';
+
+/** A tempo's phone and a bus's phone, of two unrelated owners. */
+async function startTwoPhones() {
+  const { db, call } = await start();
+  const tempo = await pair(call, 'DEMO-TEMPO-1', DEMO_TEMPO_PAIRING_CODE);
+  const bus = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+  return { db, call, tempo, bus };
+}
+
+function at(hour: number, minute = 0): Date {
+  return new Date(Date.UTC(2026, 5, 2, hour, minute));
+}
+
+function tripsOf(db: TestApi['db'], cardId: string) {
+  return db.select().from(trips).where(eq(trips.cardId, cardId)).orderBy(trips.startedAt);
+}
+
+describe('two vehicles, one card', () => {
+  it('pays each owner for their own ride when the first ride syncs last', async () => {
+    const { db, call, tempo, bus } = await startTwoPhones();
+    const uid = REGULAR.tagSerial;
+    // Both phones use the same shift trip id here, so only the device tells the rides apart.
+    const onTempo = [tapAt(at(8), 'ON', uid, 10), tapAt(at(8, 30), 'OFF', uid, 14)];
+    const onBus = [tapAt(at(9), 'ON', uid, 50), tapAt(at(10), 'OFF', uid, 68)];
+
+    expect((await sync(call, bus.token, onBus)).results[1].serverFare).toBe(4400);
+    expect((await sync(call, tempo.token, onTempo)).results[1].serverFare).toBe(2400);
+
+    expect(await earned(db, TEMPO_OPERATOR, tempo.deviceId)).toEqual({ owner: 1680, driver: 720 });
+    expect(await earned(db, BUS_OPERATOR, bus.deviceId)).toEqual({ owner: 3080, driver: 1320 });
+    expect(await balance(call, bus.token, uid)).toBe(20000 - 2400 - 4400);
+  });
+
+  it('keeps a forgotten tempo ride open while the rider is on the bus, until End trip', async () => {
+    const { db, call, tempo, bus } = await startTwoPhones();
+    const uid = REGULAR.tagSerial;
+    await sync(call, tempo.token, [tapAt(at(8), 'ON', uid, 10)]);
+    const boarded = await sync(call, bus.token, [tapAt(at(9), 'ON', uid, 50)]);
+    expect(boarded.staleClosed).toBe(0);
+    expect((await tripsOf(db, REGULAR.id)).map((trip) => trip.status)).toEqual(['OPEN', 'OPEN']);
+
+    const end = await sync(call, tempo.token, [tapAt(at(9, 30), 'END', uid, 22)]);
+    expect(end.results[0]).toMatchObject({ status: 'accepted', serverFare: 3900 });
+    expect((await tripsOf(db, REGULAR.id)).map((trip) => trip.status)).toEqual(['CLOSED', 'OPEN']);
+    expect(await earned(db, TEMPO_OPERATOR, tempo.deviceId)).toEqual({ owner: 2730, driver: 1170 });
+    expect(await earned(db, BUS_OPERATOR, bus.deviceId)).toEqual({ owner: 0, driver: 0 });
+
+    const off = await sync(call, bus.token, [tapAt(at(10), 'OFF', uid, 53)]);
+    expect(off.results[0].serverFare).toBe(2400);
+    expect(await earned(db, BUS_OPERATOR, bus.deviceId)).toEqual({ owner: 1680, driver: 720 });
+  });
+
+  it.each(['OFF', 'END', 'CANCEL'] as const)('never closes another trip with %s', async (type) => {
+    const { db, call, tempo, bus } = await startTwoPhones();
+    const uid = REGULAR.tagSerial;
+    await sync(call, tempo.token, [tapAt(at(8), 'ON', uid, 10)]);
+    const { results } = await sync(call, bus.token, [tapAt(at(9), type, uid, 60)]);
+    expect(results[0].status).toBe('no_open_trip');
+    const otherRun = tapAt(at(9), type, uid, 60, { tripClientId: 'shift-trip-2' });
+    expect((await sync(call, tempo.token, [otherRun])).results[0].status).toBe('no_open_trip');
+    expect((await tripsOf(db, REGULAR.id)).map((trip) => trip.status)).toEqual(['OPEN']);
+    expect(await balance(call, bus.token, uid)).toBe(20000);
+  });
+
+  it('charges nothing for a cancelled ride', async () => {
+    const { call, tempo } = await startTwoPhones();
+    const uid = REGULAR.tagSerial;
+    const taps = [tapAt(at(8), 'ON', uid, 10), tapAt(at(8, 5), 'CANCEL', uid, 12)];
+    expect((await sync(call, tempo.token, taps)).results[1]).toMatchObject({ serverFare: 0 });
+    expect(await balance(call, tempo.token, uid)).toBe(20000);
+  });
+
+  it('charges the tier the passenger boarded with', async () => {
+    const { db, call, tempo } = await startTwoPhones();
+    const uid = STUDENT.tagSerial;
+    await sync(call, tempo.token, [tapAt(at(8), 'ON', uid, 10)]);
+    await db.update(cards).set({ tier: 'REGULAR' }).where(eq(cards.id, STUDENT.id));
+    const { results } = await sync(call, tempo.token, [tapAt(at(8, 30), 'OFF', uid, 17)]);
+    expect(results[0].serverFare).toBe(1800);
+  });
+});
+
+describe('bad taps', () => {
+  it('rejects only the bad ones, and saves each once for review', async () => {
+    const { db, call } = await start();
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const on = tap('ON', REGULAR.tagSerial, 0);
+    const malformed = { ...tap('ON', STUDENT.tagSerial, 0), odometerKm: 'far' };
+    // Well formed, but Postgres cannot store either of them.
+    const hugeOdometer = tap('ON', STUDENT.tagSerial, 1e12);
+    const nulCharacter = tap('ON', 'AB\u0000CD', 0);
+    const off = tap('OFF', REGULAR.tagSerial, 3);
+    const batch = [on, malformed, hugeOdometer, nulCharacter, null, off];
+
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { results } = await sync(call, token, batch);
+      const statusOf = (e: { clientId: string }) => results.find((r) => r.clientId === e.clientId)?.status;
+      expect(results).toHaveLength(batch.length);
+      expect([on, off].map(statusOf)).toEqual(['accepted', 'accepted']);
+      expect([malformed, hugeOdometer, nulCharacter].map(statusOf)).toEqual(Array(3).fill('rejected'));
+    }
+    expect(await balance(call, token, REGULAR.tagSerial)).toBe(20000 - 2400);
+
+    const saved = await db.select().from(anomalies);
+    expect(saved.map((row) => row.kind)).toEqual(Array(4).fill('REJECTED_EVENT'));
+    expect(saved.map((row) => (row.details as { event: string }).event)).toContain(
+      JSON.stringify(malformed),
+    );
+  });
+
+  it('prices a ride from a phone whose clock says 2020 by the time received', async () => {
+    const { db, call } = await start();
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const on = tapAt(new Date('2020-01-01T08:00:00Z'), 'ON', STUDENT.tagSerial, 0);
+    const off = tapAt(new Date('2020-01-01T08:30:00Z'), 'OFF', STUDENT.tagSerial, 7);
+    const { results } = await sync(call, token, [on, off]);
+    expect(results[1]).toMatchObject({ status: 'accepted', serverFare: 1800 });
+    const events = await db.select().from(readerEvents);
+    expect(events.map((event) => event.clockWrong)).toEqual([true, true]);
+    const [trip] = await tripsOf(db, STUDENT.id);
+    expect(Date.now() - trip.startedAt.getTime()).toBeLessThan(60_000);
+  });
+
+  it('prices a trip that was already stored with a 2020 date', async () => {
+    const { db, call } = await start();
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    await sync(call, token, [tap('ON', REGULAR.tagSerial, 0)]);
+    await db.update(trips).set({ startedAt: new Date('2020-01-01T08:00:00Z') });
+    const { results } = await sync(call, token, [tap('OFF', REGULAR.tagSerial, 7)]);
+    expect(results[0]).toMatchObject({ status: 'accepted', serverFare: 3300 });
+  });
+
+  it('flags a tap from the future, and trusts a sane clock', async () => {
+    const { db, call } = await start();
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    await sync(call, token, [
+      tapAt(new Date(Date.now() + 24 * HOUR_MS), 'ON', REGULAR.tagSerial, 0),
+      tapAt(new Date(Date.now() - HOUR_MS), 'ON', STUDENT.tagSerial, 0),
+    ]);
+    const events = await db.select().from(readerEvents).orderBy(readerEvents.cardId);
+    expect(events.map((event) => event.clockWrong)).toEqual([true, false]);
+  });
+
+  it('answers a tap sent many times at once, and charges it once', async () => {
     const { call } = await start();
-    const { token } = await pair(call);
-    const res = await call('/sync/events', {
-      method: 'POST',
-      token,
-      body: JSON.stringify({ events: [tap('ON', REGULAR.tagSerial, 0), { clientId: 'x' }] }),
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const taps = [tap('ON', REGULAR.tagSerial, 0), tap('OFF', REGULAR.tagSerial, 3), tap('ON', 'FFFF', 0)];
+    const answers = await Promise.all(Array.from({ length: 5 }, () => sync(call, token, taps)));
+    for (const { results } of answers) expect(results).toEqual(answers[0].results);
+    expect(await balance(call, token, REGULAR.tagSerial)).toBe(20000 - 2400);
+  });
+});
+
+describe('a forgotten tap-out', () => {
+  it('is charged the most for the tier after 12 hours, and not before', async () => {
+    const { db, call, tempo } = await startTwoPhones();
+    const uid = STUDENT.tagSerial;
+    await sync(call, tempo.token, [tapAt(at(8), 'ON', uid, 10)]);
+    expect(await closeForgottenTrips(db, at(20))).toBe(0);
+    expect(await closeForgottenTrips(db, at(20, 1))).toBe(1);
+    expect(await closeForgottenTrips(db, at(20, 2))).toBe(0);
+
+    // The top fare is Rs 50; a student pays 55%: Rs 27.50, rounded to Rs 28.
+    const [trip] = await tripsOf(db, STUDENT.id);
+    expect(trip).toMatchObject({
+      status: 'AUTO_CLOSED',
+      distanceMetres: null,
+      fullFarePaisa: 5000,
+      discountPaisa: 2200,
+      farePaisa: 2800,
     });
-    expect(res.status).toBe(400);
-    expect(await balance(call, token, REGULAR.tagSerial)).toBe(20000);
+    expect(await balance(call, tempo.token, uid)).toBe(15000 - 2800);
+    expect(await earned(db, TEMPO_OPERATOR, tempo.deviceId)).toEqual({ owner: 1960, driver: 840 });
+  });
+
+  it.each([
+    ['OFF', 1300],
+    ['END', 1300],
+    ['CANCEL', 0],
+  ] as const)('is corrected when the real %s syncs later', async (type, fare) => {
+    const { db, call, tempo } = await startTwoPhones();
+    const uid = STUDENT.tagSerial;
+    await sync(call, tempo.token, [tapAt(at(8), 'ON', uid, 10)]);
+    await closeForgottenTrips(db, at(23));
+
+    const late = tapAt(at(8, 30), type, uid, 14);
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const { results } = await sync(call, tempo.token, [late]);
+      expect(results[0]).toEqual({ clientId: late.clientId, status: 'accepted', serverFare: fare });
+    }
+    const [trip] = await tripsOf(db, STUDENT.id);
+    expect(trip).toMatchObject({ status: 'CLOSED', distanceMetres: 4000, farePaisa: fare });
+    expect(trip.endedAt).toEqual(at(8, 30));
+    expect(await balance(call, tempo.token, uid)).toBe(15000 - fare);
+    const { owner, driver } = await earned(db, TEMPO_OPERATOR, tempo.deviceId);
+    expect(owner + driver).toBe(fare);
+  });
+
+  it('is closed by an admin only', async () => {
+    const { call, tempo } = await startTwoPhones();
+    await sync(call, tempo.token, [tapAt(at(8), 'ON', REGULAR.tagSerial, 10)]);
+    const close = (token?: string) =>
+      call('/admin/close-forgotten-trips', { method: 'POST', token });
+    expect((await close()).status).toBe(401);
+    expect((await close('koshiOwner')).status).toBe(403);
+    expect(await (await close('admin')).json()).toEqual({ closed: 1 });
+  });
+});
+
+describe('state since the last sync', () => {
+  /** Tag serials of the cards a phone is sent, after every card last changed two hours ago. */
+  async function startQuiet() {
+    const { db, call } = await start();
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const longAgo = new Date(Date.now() - 2 * HOUR_MS);
+    await db.update(cards).set({ updatedAt: longAgo });
+    const changed = async (since: Date) => {
+      const res = await call(`/sync/state?since=${since.toISOString()}`, { token });
+      return ((await res.json()) as { cards: { uid: string }[] }).cards.map((card) => card.uid);
+    };
+    return { db, call, token, longAgo, changed };
+  }
+
+  it('sends a card whose balance, tier or status changed, and no other', async () => {
+    const { db, call, token, changed } = await startQuiet();
+    const since = new Date();
+    expect(await changed(since)).toEqual([]);
+    await sync(call, token, [tap('ON', REGULAR.tagSerial, 0), tap('OFF', REGULAR.tagSerial, 3)]);
+    expect(await changed(since)).toEqual([REGULAR.tagSerial]);
+    await db.update(cards).set({ tier: 'REGULAR' }).where(eq(cards.id, STUDENT.id));
+    await db.update(cards).set({ status: 'ACTIVE' }).where(eq(cards.id, BLOCKED.id));
+    expect((await changed(since)).sort()).toEqual(
+      [REGULAR.tagSerial, STUDENT.tagSerial, BLOCKED.tagSerial].sort(),
+    );
+  });
+
+  it('looks back one extra minute', async () => {
+    const { longAgo, changed } = await startQuiet();
+    expect(await changed(new Date(longAgo.getTime() + 59_000))).toHaveLength(DEMO_CARDS.length);
+    expect(await changed(new Date(longAgo.getTime() + 61_000))).toEqual([]);
+  });
+
+  it('sends a card whose tier ran out', async () => {
+    const { db, longAgo, changed } = await startQuiet();
+    await db
+      .update(cards)
+      .set({ tierExpiry: new Date(Date.now() - HOUR_MS) })
+      .where(eq(cards.id, STUDENT.id));
+    await db.update(cards).set({ updatedAt: longAgo });
+    expect(await changed(new Date(Date.now() - 1.5 * HOUR_MS))).toEqual([STUDENT.tagSerial]);
+    expect(await changed(new Date())).toEqual([]);
+  });
+
+  it('resends a card whose tap-off was not charged, as the phone already took the fare', async () => {
+    const { call, token, changed } = await startQuiet();
+    await sync(call, token, [tap('OFF', REGULAR.tagSerial, 3)]);
+    expect(await changed(new Date())).toEqual([REGULAR.tagSerial]);
   });
 });

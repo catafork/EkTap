@@ -35,6 +35,7 @@ Invoke-RestMethod http://localhost:5173/api/health
 | `npm run dev:api` | Express only, watched |
 | `npm run typecheck` | Type-checks `shared/`, then the client, then the server |
 | `npm test` | Vitest, once |
+| `npm run check:api` | Runs the API on an in-memory database, acts as phones, prints PASS or FAIL |
 | `npm run coverage` | Vitest with a coverage report for `shared/` |
 | `npm run test:watch` | Vitest, watching |
 | `npm run build` | Production build into `dist/`, service worker included |
@@ -100,6 +101,23 @@ idempotency key, and a trigger rejects any update or delete. Fix a mistake with
 `reverseTransaction`.
 
 Tests run against PGlite, an in-memory Postgres, with the real migrations.
+
+## Conductor phones
+
+The Android app in `android/` is the only reader. Its API is
+`server/reader.ts`. Pair a demo phone with code `DEMO01` (Koshi Fleet) or
+`DEMO02` (the tempo).
+
+- A tap-off closes only the trip opened by the same card, phone and bus run.
+  The operator and driver saved on that trip are paid.
+- A tap the server cannot use is answered `rejected` and saved in `anomalies`.
+  The rest of the batch goes through.
+- A phone whose clock must be wrong is priced by the time received, and the tap
+  gets `reader_events.clock_wrong`.
+- `POST /api/admin/close-forgotten-trips` closes trips open for over 12 hours at
+  the top fare for the passenger's tier. If the real tap-off syncs later, that
+  charge is reversed and the right one is posted. Nothing calls it on a schedule
+  yet.
 
 ## Login
 

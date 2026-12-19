@@ -51,22 +51,32 @@ export const KATHMANDU_VALLEY_DIESEL_PETROL: FareTable = {
 
 export const FARE_TABLES: readonly FareTable[] = [KATHMANDU_VALLEY_DIESEL_PETROL];
 
-/** The table in force for a region at a given time. */
-export function fareTableFor(
+/** The table in force for a region at a given time, or null when none covers it. */
+export function findFareTable(
   region: string,
   atEpochSeconds: EpochSeconds,
   tables: readonly FareTable[] = FARE_TABLES,
-): FareTable {
+): FareTable | null {
   let chosen: FareTable | null = null;
   for (const table of tables) {
     if (table.region !== region) continue;
     if (table.effectiveFrom > atEpochSeconds) continue;
     if (chosen === null || table.effectiveFrom > chosen.effectiveFrom) chosen = table;
   }
-  if (chosen === null) {
+  return chosen;
+}
+
+/** As findFareTable, for a time that must be covered. */
+export function fareTableFor(
+  region: string,
+  atEpochSeconds: EpochSeconds,
+  tables: readonly FareTable[] = FARE_TABLES,
+): FareTable {
+  const table = findFareTable(region, atEpochSeconds, tables);
+  if (table === null) {
     throw new Error(`no fare table in force for ${region} at ${atEpochSeconds}`);
   }
-  return chosen;
+  return table;
 }
 
 /** Undiscounted fare for one passenger travelling this distance. */

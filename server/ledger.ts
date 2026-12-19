@@ -9,9 +9,9 @@
  * Nothing is ever updated or deleted. A mistake is fixed by reversing it.
  */
 
-import { eq } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import type { Db } from './db/client.js';
-import { ledgerEntries, ledgerTransactions } from './db/schema.js';
+import { cards, ledgerEntries, ledgerTransactions } from './db/schema.js';
 
 export type LedgerAccount =
   | { account: 'EXTERNAL_CASH' }
@@ -92,6 +92,10 @@ export async function postTransaction(db: Db, posting: LedgerPosting): Promise<P
       await tx
         .insert(ledgerEntries)
         .values(posting.entries.map((entry) => ({ ...entry, transactionId: created.id })));
+      const cardIds = posting.entries.flatMap((entry) =>
+        entry.account === 'CARD_FLOAT' ? [entry.cardId] : [],
+      );
+      await tx.update(cards).set({ updatedAt: sql`now()` }).where(inArray(cards.id, cardIds));
       return { transactionId: created.id, alreadyPosted: false };
     }
 

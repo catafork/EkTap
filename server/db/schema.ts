@@ -159,17 +159,27 @@ export const devices = pgTable(
   ],
 ).enableRLS();
 
-export const cards = pgTable('cards', {
-  id: varchar('id', { length: CARD_ID_MAX_LENGTH }).primaryKey(),
-  tagSerial: text('tag_serial').notNull().unique(),
-  tier: tierEnum('tier').notNull(),
-  tierExpiry: time('tier_expiry').notNull(),
-  /** Null for a card nobody has linked to a login. */
-  holderId: uuid('holder_id').references(() => profiles.id),
-  status: cardStatusEnum('status').notNull().default('ACTIVE'),
-  lastSeenCounter: integer('last_seen_counter').notNull().default(0),
-  lastSeenBalancePaisa: paisa('last_seen_balance_paisa').notNull().default(0),
-}).enableRLS();
+export const cards = pgTable(
+  'cards',
+  {
+    id: varchar('id', { length: CARD_ID_MAX_LENGTH }).primaryKey(),
+    tagSerial: text('tag_serial').notNull().unique(),
+    tier: tierEnum('tier').notNull(),
+    tierExpiry: time('tier_expiry').notNull(),
+    /** Null for a card nobody has linked to a login. */
+    holderId: uuid('holder_id').references(() => profiles.id),
+    status: cardStatusEnum('status').notNull().default('ACTIVE'),
+    lastSeenCounter: integer('last_seen_counter').notNull().default(0),
+    lastSeenBalancePaisa: paisa('last_seen_balance_paisa').notNull().default(0),
+    /**
+     * When the balance, tier or status last changed, so a phone can ask for only
+     * what is new. postTransaction sets it for a balance; a trigger in the
+     * trip_owner migration sets it for the rest.
+     */
+    updatedAt: time('updated_at').notNull().defaultNow(),
+  },
+  (table) => [index('cards_updated_at').on(table.updatedAt)],
+).enableRLS();
 
 export const trips = pgTable(
   'trips',
@@ -188,11 +198,21 @@ export const trips = pgTable(
     routeId: varchar('route_id', { length: ROUTE_MAX_LENGTH })
       .notNull()
       .references(() => routes.id),
+    /** The phone the passenger boarded with. Its driver is the one paid. */
+    deviceId: varchar('device_id', { length: DEVICE_ID_MAX_LENGTH })
+      .notNull()
+      .references(() => devices.id),
+    /** The phone's id for the bus run. Only a tap from the same run closes the trip. */
+    shiftTripId: text('shift_trip_id').notNull(),
+    /** The tier the passenger boarded with. The fare uses this one. */
+    tier: tierEnum('tier').notNull(),
+    /** AUTO_CLOSED: nobody tapped out. The real tap-out can still arrive and correct it. */
     status: tripStatusEnum('status').notNull().default('OPEN'),
     groupSize: integer('group_size').notNull(),
     startedAt: time('started_at').notNull(),
     /** This and everything below is null while the trip is open. */
     endedAt: time('ended_at'),
+    /** Also null when the trip was closed without a tap-out, because nobody knows. */
     distanceMetres: integer('distance_metres'),
     fullFarePaisa: paisa('full_fare_paisa'),
     discountPaisa: paisa('discount_paisa'),
@@ -206,6 +226,9 @@ export const trips = pgTable(
     ),
     index('trips_card').on(table.cardId),
     index('trips_operator').on(table.operatorId),
+    uniqueIndex('trips_one_open_per_run')
+      .on(table.cardId, table.deviceId, table.shiftTripId)
+      .where(sql`${table.status} = 'OPEN'`),
   ],
 ).enableRLS();
 
@@ -272,8 +295,11 @@ export const readerEvents = pgTable(
     odometerMetres: integer('odometer_metres').notNull(),
     lat: doublePrecision('lat'),
     lng: doublePrecision('lng'),
+    /** The phone's own clock, even when it is wrong. */
     tappedAt: time('tapped_at').notNull(),
     receivedAt: time('received_at').notNull().defaultNow(),
+    /** The phone's clock could not be right, so the time received was used instead. */
+    clockWrong: boolean('clock_wrong').notNull().default(false),
     /** What the server charged. Null for a tap-on or a rejected tap. */
     farePaisa: paisa('fare_paisa'),
   },

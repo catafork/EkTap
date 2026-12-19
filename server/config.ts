@@ -18,5 +18,14 @@ export const READER_NEGATIVE_LIMIT_PAISA = 5000;
 export const READER_OFFLINE_RIDE_CAP_PER_DAY = 4;
 export const READER_DEBOUNCE_SECONDS = 5;
 
+/** A tap stamped further ahead of the server than this comes from a phone with a wrong clock. */
+export const READER_CLOCK_TOLERANCE_MS = 5 * 60_000;
+
+/** /api/sync/state looks back this much further than `since`, for changes that were mid-commit. */
+export const CARD_SYNC_OVERLAP_MS = 60_000;
+
+/** A trip open for longer than this was never tapped out of. */
+export const FORGOTTEN_TRIP_MS = 12 * 60 * 60_000;
+
 /** Most taps one /api/sync/events request may carry. The phone sends 100 at a time. */
 export const READER_MAX_EVENTS_PER_SYNC = 500;

@@ -5,6 +5,7 @@ export default defineConfig({
     environment: 'node',
     // Starting the in-memory Postgres takes seconds, more on a busy machine.
     hookTimeout: 60_000,
+    testTimeout: 60_000,
     include: ['shared/**/*.test.ts', 'server/**/*.test.ts', 'src/**/*.test.tsx'],
     coverage: {
       provider: 'v8',
