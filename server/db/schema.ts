@@ -51,12 +51,7 @@ export const deviceStatusEnum = pgEnum('device_status', ['ACTIVE', 'REVOKED']);
 export const cardStatusEnum = pgEnum('card_status', ['ACTIVE', 'BLOCKED']);
 export const tapKindEnum = pgEnum('tap_kind', ['TAP_IN', 'TAP_OUT', 'TOP_UP']);
 export const tapStatusEnum = pgEnum('tap_status', ['ACCEPTED', 'REJECTED']);
-export const tripStatusEnum = pgEnum('trip_status', [
-  'OPEN',
-  'CLOSED',
-  'AUTO_CLOSED',
-  'DISPUTED',
-]);
+export const tripStatusEnum = pgEnum('trip_status', ['OPEN', 'CLOSED', 'AUTO_CLOSED', 'DISPUTED']);
 export const readerEventTypeEnum = pgEnum('reader_event_type', ['ON', 'OFF', 'END', 'CANCEL']);
 export const readerEventStatusEnum = pgEnum('reader_event_status', [
   'ACCEPTED',
@@ -73,12 +68,20 @@ export const ledgerAccountEnum = pgEnum('ledger_account', [
   'PAYOUTS',
 ]);
 
-export const profiles = pgTable('profiles', {
-  /** The Supabase Auth user id. */
-  id: uuid('id').primaryKey(),
-  role: roleEnum('role').notNull().default('PASSENGER'),
-  createdAt: time('created_at').notNull().defaultNow(),
-}).enableRLS();
+export const profiles = pgTable(
+  'profiles',
+  {
+    /** Our own id for the person. Accounts made before Clerk keep their old Supabase Auth id. */
+    id: uuid('id').primaryKey(),
+    /** Their Clerk user id, set the first time they sign in with Clerk. */
+    clerkId: text('clerk_id').unique(),
+    /** Their verified email, from Clerk. How an account made before Clerk is found again. */
+    email: text('email'),
+    role: roleEnum('role').notNull().default('PASSENGER'),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (table) => [uniqueIndex('profiles_email_key').on(sql`lower(${table.email})`)],
+).enableRLS();
 
 export const operators = pgTable('operators', {
   id: varchar('id', { length: OPERATOR_MAX_LENGTH }).primaryKey(),

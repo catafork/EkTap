@@ -1,54 +1,33 @@
 import { useEffect, useState } from 'react';
+import { useAuth } from '@clerk/react';
 import type { Role } from '../../shared/roles';
-import { fetchRole, supabase } from './supabase';
+import { fetchRole } from './clerk';
 
-/** Who is signed in: null when nobody is, undefined while it loads. */
-export type Account = { role: Role; email: string } | null | undefined;
-
-// One account for the whole page, fetched once per sign-in or sign-out and shared by every caller.
-let current: Account = undefined;
-const listeners = new Set<(account: Account) => void>();
-let watching = false;
-
-function publish(account: Account) {
-  current = account;
-  for (const listener of listeners) listener(account);
-}
-
-async function load(): Promise<Account> {
-  const role = await fetchRole();
-  if (role === null) return null;
-  const { data } = await supabase.auth.getSession();
-  return { role, email: data.session?.user.email ?? '' };
-}
-
-function watch() {
-  if (watching) return;
-  watching = true;
-  supabase.auth.onAuthStateChange(() => {
-    // Not awaited inside the callback: supabase-js waits for it, and fetchRole reads the session.
-    setTimeout(() => {
-      load().then(publish, () => publish(null));
-    });
-  });
-}
-
-/** The signed-in account. Follows sign-in and sign-out. */
-export function useAccount(): Account {
-  const [account, setAccount] = useState<Account>(current);
-  useEffect(() => {
-    watch();
-    listeners.add(setAccount);
-    setAccount(current);
-    return () => {
-      listeners.delete(setAccount);
-    };
-  }, []);
-  return account;
-}
+// One /api/me call per signed-in user, shared by every caller on the page.
+const roles = new Map<string, Promise<Role | null>>();
 
 /** The signed-in user's role, null when signed out, undefined while it loads. */
 export function useRole(): Role | null | undefined {
-  const account = useAccount();
-  return account === undefined || account === null ? account : account.role;
+  const { isLoaded, userId } = useAuth();
+  const [loaded, setLoaded] = useState<{ userId: string; role: Role | null }>();
+
+  useEffect(() => {
+    if (!userId) return;
+    if (!roles.has(userId))
+      roles.set(
+        userId,
+        fetchRole().catch(() => null),
+      );
+    let current = true;
+    void roles.get(userId)!.then((role) => {
+      if (current) setLoaded({ userId, role });
+    });
+    return () => {
+      current = false;
+    };
+  }, [userId]);
+
+  if (!isLoaded) return undefined;
+  if (!userId) return null;
+  return loaded?.userId === userId ? loaded.role : undefined;
 }

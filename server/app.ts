@@ -19,7 +19,7 @@ export function createApp(db: Db, verifyToken: VerifyToken) {
     res.json({ ok: true, time: new Date().toISOString() });
   });
 
-  // The conductor phone signs in with its own device token, not a Supabase login.
+  // The conductor phone signs in with its own device token, not a Clerk login.
   app.use('/api', readerRouter(db));
 
   const signedIn = authenticate(db, verifyToken);

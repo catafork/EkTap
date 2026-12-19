@@ -53,7 +53,13 @@ export const DEMO_CARDS = [
   { id: 'DEMO-CARD-1', tagSerial: '04DE000000000001', tier: 'REGULAR', topUpRupees: 200 },
   { id: 'DEMO-CARD-2', tagSerial: '04DE000000000002', tier: 'STUDENT', topUpRupees: 150 },
   { id: 'DEMO-CARD-3', tagSerial: '04DE000000000003', tier: 'SENIOR', topUpRupees: 30 },
-  { id: 'DEMO-CARD-4', tagSerial: '04DE000000000004', tier: 'REGULAR', topUpRupees: 50, blocked: true },
+  {
+    id: 'DEMO-CARD-4',
+    tagSerial: '04DE000000000004',
+    tier: 'REGULAR',
+    topUpRupees: 50,
+    blocked: true,
+  },
 ] as const;
 
 function stopsFor(routeId: string, stops: readonly [string, string, number, number][]) {
@@ -67,13 +73,19 @@ function stopsFor(routeId: string, stops: readonly [string, string, number, numb
   });
 }
 
-/** Supabase Auth ids of the demo logins. */
-export type DemoUserIds = {
-  tempoOwner: string;
-  koshiOwner: string;
-  passenger: string;
-  admin: string;
+/**
+ * The demo logins' emails. Their passwords are in .env. Clerk sends no email to a
+ * +clerk_test address, and its verification code is always 424242.
+ */
+export const DEMO_EMAILS = {
+  tempoOwner: 'tempo.owner+clerk_test@example.com',
+  koshiOwner: 'koshi.owner+clerk_test@example.com',
+  passenger: 'passenger+clerk_test@example.com',
+  admin: 'admin+clerk_test@example.com',
 };
+
+/** Profile ids of the demo logins. */
+export type DemoUserIds = Record<keyof typeof DEMO_EMAILS, string>;
 
 /** Insert the demo rows. Rows that are already there are left alone or refreshed. */
 export async function insertDemoData(db: Db, users: DemoUserIds): Promise<void> {
@@ -81,12 +93,15 @@ export async function insertDemoData(db: Db, users: DemoUserIds): Promise<void> 
     await tx
       .insert(profiles)
       .values([
-        { id: users.tempoOwner, role: 'OWNER' },
-        { id: users.koshiOwner, role: 'OWNER' },
-        { id: users.passenger, role: 'PASSENGER' },
-        { id: users.admin, role: 'ADMIN' },
+        { id: users.tempoOwner, email: DEMO_EMAILS.tempoOwner, role: 'OWNER' },
+        { id: users.koshiOwner, email: DEMO_EMAILS.koshiOwner, role: 'OWNER' },
+        { id: users.passenger, email: DEMO_EMAILS.passenger, role: 'PASSENGER' },
+        { id: users.admin, email: DEMO_EMAILS.admin, role: 'ADMIN' },
       ])
-      .onConflictDoUpdate({ target: profiles.id, set: { role: sql`excluded.role` } });
+      .onConflictDoUpdate({
+        target: profiles.id,
+        set: { email: sql`excluded.email`, role: sql`excluded.role` },
+      });
 
     await tx
       .insert(operators)

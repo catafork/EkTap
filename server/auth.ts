@@ -1,31 +1,72 @@
-import { createClient } from '@supabase/supabase-js';
-import { eq } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
+import { createClerkClient, verifyToken } from '@clerk/backend';
+import { eq, sql } from 'drizzle-orm';
 import type { RequestHandler } from 'express';
 import type { Role } from '../shared/roles.js';
 import type { Db } from './db/client.js';
 import { profiles } from './db/schema.js';
 
-/** The user id a login token belongs to, or null when the token is no good. */
-export type VerifyToken = (token: string) => Promise<string | null>;
+/** Who a login token belongs to. */
+export type Login = {
+  clerkId: string;
+  /** Their verified email, or null. Asked for only the first time they are seen. */
+  email(): Promise<string | null>;
+};
 
-export function supabaseTokenVerifier(url: string, publishableKey: string): VerifyToken {
-  const supabase = createClient(url, publishableKey, {
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+/** The login a token belongs to, or null when the token is no good. */
+export type VerifyToken = (token: string) => Promise<Login | null>;
+
+export function clerkTokenVerifier(secretKey: string): VerifyToken {
+  const clerk = createClerkClient({ secretKey });
   return async (token) => {
-    const { data } = await supabase.auth.getClaims(token);
-    return data?.claims.sub ?? null;
+    const claims = await verifyToken(token, { secretKey }).catch(() => null);
+    if (claims === null) return null;
+    return {
+      clerkId: claims.sub,
+      async email() {
+        const { primaryEmailAddress } = await clerk.users.getUser(claims.sub);
+        return primaryEmailAddress?.verification?.status === 'verified'
+          ? primaryEmailAddress.emailAddress
+          : null;
+      },
+    };
   };
 }
 
-/** Everyone starts as a PASSENGER, the column's default, the first time they are seen. */
-async function loadRole(db: Db, userId: string): Promise<Role> {
-  await db.insert(profiles).values({ id: userId }).onConflictDoNothing();
-  const [profile] = await db
-    .select({ role: profiles.role })
+type Profile = { id: string; role: Role };
+
+/**
+ * The profile of a login. The first time a Clerk login is seen it takes over the
+ * profile with its verified email, which keeps an account made before Clerk, or
+ * else gets a new profile as a PASSENGER, the column's default.
+ */
+async function profileOf(db: Db, login: Login): Promise<Profile> {
+  const columns = { id: profiles.id, role: profiles.role };
+  const [known] = await db
+    .select(columns)
     .from(profiles)
-    .where(eq(profiles.id, userId));
-  return profile.role;
+    .where(eq(profiles.clerkId, login.clerkId));
+  if (known) return known;
+
+  const email = await login.email();
+  if (email !== null) {
+    const [claimed] = await db
+      .update(profiles)
+      .set({ clerkId: login.clerkId })
+      .where(sql`lower(${profiles.email}) = lower(${email})`)
+      .returning(columns);
+    if (claimed) return claimed;
+  }
+  // Two first requests at once: the second insert does nothing, and both read the one row.
+  await db
+    .insert(profiles)
+    .values({ id: randomUUID(), clerkId: login.clerkId, email })
+    .onConflictDoNothing();
+  const [created] = await db
+    .select(columns)
+    .from(profiles)
+    .where(eq(profiles.clerkId, login.clerkId));
+  return created;
 }
 
 /**
@@ -37,12 +78,12 @@ async function loadRole(db: Db, userId: string): Promise<Role> {
 export function authenticate(db: Db, verifyToken: VerifyToken): RequestHandler {
   return async (req, res, next) => {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
-    const id = token === undefined ? null : await verifyToken(token);
-    if (id === null) {
+    const login = token === undefined ? null : await verifyToken(token);
+    if (login === null) {
       res.status(401).json({ error: 'NOT_SIGNED_IN' });
       return;
     }
-    res.locals.user = { id, role: await loadRole(db, id) };
+    res.locals.user = await profileOf(db, login);
     next();
   };
 }

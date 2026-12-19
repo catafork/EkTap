@@ -1,26 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import { sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { normalizePlate } from './admin.js';
 import { DEMO_CARDS } from './db/demoData.js';
-import { DEMO_USERS } from './db/testDb.js';
 import { pair, startTestApi } from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 let api: TestApi;
 
-/** Supabase's login table, which only exists on Supabase, with the demo logins in it. */
-async function addAuthUsers() {
-  await api.db.execute(sql`create schema auth`);
-  await api.db.execute(sql`create table auth.users (id uuid primary key, email text)`);
-  for (const [name, id] of Object.entries(DEMO_USERS)) {
-    await api.db.execute(sql`insert into auth.users values (${id}, ${`${name}@ektap.test`})`);
-  }
-}
-
 beforeEach(async () => {
   api = await startTestApi();
-  await addAuthUsers();
 });
 
 afterEach(async () => {
@@ -61,7 +49,10 @@ describe('admin', () => {
     // The demo cards are topped up Rs 200 + 150 + 30 + 50.
     expect(data.totals.cardBalancesPaisa).toBe(43000);
     const koshi = data.companies.find((company) => company.name === 'Koshi Fleet');
-    expect(koshi).toMatchObject({ ownerEmail: 'koshiOwner@ektap.test', ownerPercent: 70 });
+    expect(koshi).toMatchObject({
+      ownerEmail: 'koshi.owner+clerk_test@example.com',
+      ownerPercent: 70,
+    });
     expect(koshi?.buses.map((bus) => bus.id)).toEqual(['DEMO-BUS-1', 'DEMO-BUS-2']);
     expect(data.routes.length).toBeGreaterThan(0);
     expect(data.cards.map((card) => card.number)).toEqual(
@@ -75,7 +66,7 @@ describe('admin', () => {
     ).toBe(404);
 
     const created = await send('POST', '/admin/operators', {
-      ownerEmail: 'PASSENGER@ektap.test',
+      ownerEmail: 'PASSENGER+clerk_test@example.com',
       name: 'Sajha Yatayat',
       ownerPercent: 60,
     });
@@ -151,7 +142,10 @@ describe('admin', () => {
     );
     expect(topUp.status).toBe(409);
     const listed = (await overview()).cards.find((row) => row.id === card.id);
-    expect(listed).toMatchObject({ blocked: true, holderEmail: 'passenger@ektap.test' });
+    expect(listed).toMatchObject({
+      blocked: true,
+      holderEmail: 'passenger+clerk_test@example.com',
+    });
   });
 
   it('reads a number plate in any spacing or case', () => {

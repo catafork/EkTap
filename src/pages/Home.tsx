@@ -55,7 +55,7 @@ const AUDIENCES = [
     icon: Smartphone,
     title: 'Passengers',
     text: 'Top up in the EkTap app or on the website. Tap any NFC card to make it yours, then just tap on the bus. No change needed.',
-    to: '/login?mode=signup',
+    to: '/signup',
     action: 'Create an account',
   },
   {
@@ -148,7 +148,7 @@ export function Home() {
   const topKm = fares.slabs.at(-1)?.upToKm;
   const primary =
     role === null || role === undefined
-      ? { path: '/login?mode=signup', label: 'Get started free' }
+      ? { path: '/signup', label: 'Get started free' }
       : HOME_PAGE[role];
 
   return (
@@ -353,7 +353,7 @@ export function Home() {
           <Link to="/login" className="hover:text-foreground">
             Log in
           </Link>
-          <Link to="/login?mode=signup" className="hover:text-foreground">
+          <Link to="/signup" className="hover:text-foreground">
             Create account
           </Link>
         </nav>

@@ -2,22 +2,23 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
+import { DEMO_EMAILS } from './db/demoData.js';
 import { createTestDb, DEMO_USERS } from './db/testDb.js';
+import { fakeLogins } from './testApi.js';
 
-const NEW_USER = '00000000-0000-4000-8000-000000000099';
-
-/** Stands in for Supabase Auth. */
-const TOKENS: Record<string, string> = {
-  owner: DEMO_USERS.koshiOwner,
-  passenger: DEMO_USERS.passenger,
-  admin: DEMO_USERS.admin,
-  newcomer: NEW_USER,
-};
+const LOGINS = fakeLogins({
+  owner: DEMO_EMAILS.koshiOwner,
+  passenger: DEMO_EMAILS.passenger,
+  admin: DEMO_EMAILS.admin,
+  newcomer: 'newcomer@x.test',
+  oldPassenger: 'PASSENGER+clerk_test@EXAMPLE.com',
+  unverified: null,
+});
 
 let server: Server;
 
 beforeAll(async () => {
-  const app = createApp(await createTestDb(), async (token) => TOKENS[token] ?? null);
+  const app = createApp(await createTestDb(), LOGINS);
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => resolve());
   });
@@ -38,6 +39,12 @@ function request(path: string, token?: string, init: RequestInit = {}) {
   });
 }
 
+type Me = { id: string; role: string };
+
+async function me(token: string): Promise<Me> {
+  return (await request('/api/me', token)).json() as Promise<Me>;
+}
+
 function setRole(id: string, role: string, token: string) {
   return request(`/api/admin/profiles/${id}`, token, {
     method: 'PATCH',
@@ -56,6 +63,18 @@ describe('login', () => {
   });
 });
 
+describe('first Clerk login', () => {
+  it('keeps the account that has its email, in any case', async () => {
+    expect(await me('oldPassenger')).toEqual({ id: DEMO_USERS.passenger, role: 'PASSENGER' });
+  });
+
+  it('gives a login without a verified email an account of its own, once', async () => {
+    const first = await me('unverified');
+    expect(first.id).not.toBe(DEMO_USERS.passenger);
+    expect(await me('unverified')).toEqual(first);
+  });
+});
+
 describe('roles', () => {
   // 200 means the role check let the request through.
   it.each([
@@ -69,19 +88,20 @@ describe('roles', () => {
   });
 
   it('makes a new user a PASSENGER, until an admin changes it', async () => {
-    const me = async () => (await request('/api/me', 'newcomer')).json();
-    expect(await me()).toEqual({ id: NEW_USER, role: 'PASSENGER' });
+    const { id: NEW_USER } = await me('newcomer');
+    expect(await me('newcomer')).toEqual({ id: NEW_USER, role: 'PASSENGER' });
 
     for (const token of ['newcomer', 'owner']) {
       expect((await setRole(NEW_USER, 'ADMIN', token)).status).toBe(403);
     }
-    expect(await me()).toEqual({ id: NEW_USER, role: 'PASSENGER' });
+    expect(await me('newcomer')).toEqual({ id: NEW_USER, role: 'PASSENGER' });
 
     expect((await setRole(NEW_USER, 'OWNER', 'admin')).status).toBe(200);
-    expect(await me()).toEqual({ id: NEW_USER, role: 'OWNER' });
+    expect(await me('newcomer')).toEqual({ id: NEW_USER, role: 'OWNER' });
   });
 
   it('refuses an unknown role or profile', async () => {
+    const { id: NEW_USER } = await me('newcomer');
     expect((await setRole(NEW_USER, 'ROOT', 'admin')).status).toBe(400);
     expect((await setRole('not-a-uuid', 'OWNER', 'admin')).status).toBe(404);
   });

@@ -4,19 +4,24 @@ import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { createApp } from './app.js';
+import type { VerifyToken } from './auth.js';
+import { DEMO_EMAILS } from './db/demoData.js';
 import type { Db } from './db/client.js';
 import { ledgerEntries } from './db/schema.js';
-import { createTestDb, DEMO_USERS } from './db/testDb.js';
+import { createTestDb } from './db/testDb.js';
 
-/** Fake logins: the bearer token is the demo user's name, e.g. "admin". */
-const LOGINS: Record<string, string> = DEMO_USERS;
+/** Fake logins: a token is a name, e.g. "admin", and a known name has that demo login's email. */
+export function fakeLogins(emails: Record<string, string | null>): VerifyToken {
+  return async (token) =>
+    token in emails ? { clerkId: `user_${token}`, email: async () => emails[token] } : null;
+}
 
 type RequestOptions = RequestInit & { token?: string };
 export type Call = (path: string, options?: RequestOptions) => Promise<Response>;
 
 export async function startTestApi() {
   const db = await createTestDb();
-  const app = createApp(db, async (token) => LOGINS[token] ?? null);
+  const app = createApp(db, fakeLogins(DEMO_EMAILS));
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const { port } = server.address() as AddressInfo;
@@ -99,16 +104,23 @@ export async function balance(call: Call, token: string, uid: string): Promise<n
 /** What an operator and one of its drivers are owed so far. */
 export async function earned(db: Db, operatorId: string, deviceId: string) {
   const rows = await db
-    .select({ account: ledgerEntries.account, total: sql<string>`sum(${ledgerEntries.amountPaisa})` })
+    .select({
+      account: ledgerEntries.account,
+      total: sql<string>`sum(${ledgerEntries.amountPaisa})`,
+    })
     .from(ledgerEntries)
     .where(
       or(
-        and(eq(ledgerEntries.account, 'OPERATOR_PAYABLE'), eq(ledgerEntries.operatorId, operatorId)),
+        and(
+          eq(ledgerEntries.account, 'OPERATOR_PAYABLE'),
+          eq(ledgerEntries.operatorId, operatorId),
+        ),
         and(eq(ledgerEntries.account, 'DRIVER_PAYABLE'), eq(ledgerEntries.deviceId, deviceId)),
       ),
     )
     .groupBy(ledgerEntries.account);
-  const total = (account: string) => Number(rows.find((row) => row.account === account)?.total ?? 0);
+  const total = (account: string) =>
+    Number(rows.find((row) => row.account === account)?.total ?? 0);
   return { owner: total('OPERATOR_PAYABLE'), driver: total('DRIVER_PAYABLE') };
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from './auth/supabase';
+import { sessionToken } from './auth/clerk';
 
 /** A failed API call, with the error code the server sent, such as CARD_TAKEN. */
 export class ApiError extends Error {
@@ -13,12 +13,12 @@ export class ApiError extends Error {
 
 /** Call our API as the signed-in user and return the JSON it answers with. */
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const { data } = await supabase.auth.getSession();
+  const token = await sessionToken();
   const response = await fetch(`/api${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      ...(data.session === null ? {} : { Authorization: `Bearer ${data.session.access_token}` }),
+      ...(token === null ? {} : { Authorization: `Bearer ${token}` }),
     },
   });
   if (!response.ok) {

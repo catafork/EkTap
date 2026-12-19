@@ -1,18 +1,8 @@
-import { Link, NavLink, useNavigate } from 'react-router';
-import { LogOut } from 'lucide-react';
+import { Link, NavLink } from 'react-router';
+import { UserButton } from '@clerk/react';
 import type { Role } from '../../shared/roles';
-import { supabase } from '@/auth/supabase';
-import { useAccount } from '@/auth/useRole';
-import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { useRole } from '@/auth/useRole';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/Logo';
 
@@ -32,14 +22,7 @@ const ROLE_NAME: Record<Role, string> = {
 };
 
 export function SiteHeader() {
-  const account = useAccount();
-  const navigate = useNavigate();
-  const role = account?.role;
-
-  async function signOut() {
-    await supabase.auth.signOut();
-    navigate('/login');
-  }
+  const role = useRole();
 
   return (
     <header className="sticky top-0 z-40 border-b bg-background/80 backdrop-blur-lg">
@@ -70,39 +53,23 @@ export function SiteHeader() {
             ))}
           </ul>
         </nav>
-        {account === null && (
+        {role === null && (
           <div className="flex shrink-0 items-center gap-2">
             <Button asChild variant="ghost" className="hidden sm:inline-flex">
               <Link to="/login">Log in</Link>
             </Button>
             <Button asChild>
-              <Link to="/login?mode=signup">Get started</Link>
+              <Link to="/signup">Get started</Link>
             </Button>
           </div>
         )}
-        {account && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" aria-label="Account" className="shrink-0 rounded-full">
-                <Avatar className="size-9">
-                  <AvatarFallback className="bg-accent font-medium text-accent-foreground">
-                    {account.email.charAt(0).toUpperCase() || 'E'}
-                  </AvatarFallback>
-                </Avatar>
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuLabel className="font-normal">
-                <span className="block truncate text-sm font-medium">{account.email}</span>
-                <span className="text-xs text-muted-foreground">{ROLE_NAME[account.role]}</span>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => void signOut()}>
-                <LogOut />
-                Sign out
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+        {role && (
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="hidden text-sm text-muted-foreground sm:inline">
+              {ROLE_NAME[role]}
+            </span>
+            <UserButton />
+          </div>
         )}
       </div>
     </header>

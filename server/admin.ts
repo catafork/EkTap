@@ -8,13 +8,12 @@
  *   POST  /api/admin/cards                 issue a card
  *   PATCH /api/admin/cards/:id             block or unblock a card
  *
- * Owners are found by the email they signed up with, read from Supabase's
- * auth.users. An owner signs up on the website first, then the admin sets them up.
+ * Owners are found by the email they signed up with. An owner signs up on the
+ * website first, then the admin sets them up.
  */
 
 import { randomBytes, randomInt } from 'node:crypto';
 import { desc, eq, inArray, sql } from 'drizzle-orm';
-import { pgSchema, text, uuid } from 'drizzle-orm/pg-core';
 import { Router } from 'express';
 import {
   effectiveTier,
@@ -74,35 +73,20 @@ export function normalizePlate(raw: unknown): string | null {
   return plate.length >= 2 && plate.length <= VEHICLE_MAX_LENGTH ? plate : null;
 }
 
-/** Supabase's own login table. Read only, for owners' emails. Not created by our migrations. */
-const authUsers = pgSchema('auth').table('users', { id: uuid('id'), email: text('email') });
-
-/** auth.users exists on Supabase only. Elsewhere (tests, a bare Postgres) nobody has an email. */
-async function hasAuthUsers(db: Db): Promise<boolean> {
-  const result: unknown = await db.execute(sql`select to_regclass('auth.users')::text as found`);
-  // postgres-js answers with the rows, PGlite with { rows }.
-  const rows = (Array.isArray(result) ? result : (result as { rows: unknown[] }).rows) as {
-    found: string | null;
-  }[];
-  return rows[0]?.found != null;
-}
-
 async function emailsOf(db: Db, ids: readonly string[]): Promise<Map<string, string>> {
-  if (ids.length === 0 || !(await hasAuthUsers(db))) return new Map();
+  if (ids.length === 0) return new Map();
   const rows = await db
-    .select({ id: authUsers.id, email: authUsers.email })
-    .from(authUsers)
-    .where(inArray(authUsers.id, [...ids]));
-  return new Map(rows.map((row) => [row.id!, row.email ?? '']));
+    .select({ id: profiles.id, email: profiles.email })
+    .from(profiles)
+    .where(inArray(profiles.id, [...ids]));
+  return new Map(rows.map((row) => [row.id, row.email ?? '']));
 }
 
 async function userByEmail(db: Db, email: string): Promise<string | null> {
-  if (!(await hasAuthUsers(db))) return null;
   const [row] = await db
-    .select({ id: authUsers.id })
-    .from(authUsers)
-    .where(sql`lower(${authUsers.email}) = lower(${email})`)
-    .limit(1);
+    .select({ id: profiles.id })
+    .from(profiles)
+    .where(sql`lower(${profiles.email}) = lower(${email})`);
   return row?.id ?? null;
 }
 

@@ -1,5 +1,6 @@
 @import 'tailwindcss';
 @import 'tw-animate-css';
+@import '@clerk/ui/themes/shadcn.css';
 @import 'shadcn/tailwind.css';
 @import '@fontsource-variable/geist';
 

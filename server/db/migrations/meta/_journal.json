@@ -29,6 +29,13 @@
       "when": 1797683926263,
       "tag": "0003_trip_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797699617681,
+      "tag": "0004_clerk_login",
+      "breakpoints": true
     }
   ]
 }

@@ -4,9 +4,10 @@ import { createRoot, type Root } from 'react-dom/client';
 import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequireRole } from './RequireRole';
-import { fetchRole } from './supabase';
+import { fetchRole } from './clerk';
 
-vi.mock('./supabase', () => ({ fetchRole: vi.fn(), supabase: {} }));
+vi.mock('./clerk', () => ({ fetchRole: vi.fn() }));
+vi.mock('@clerk/react', () => ({ useAuth: () => ({ isLoaded: true, userId: 'user_1' }) }));
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

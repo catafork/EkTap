@@ -9,9 +9,15 @@ import { Admin } from './pages/Admin';
 import { Lab } from './pages/Lab';
 import { pageTitle } from './ui';
 
-// Loaded on demand so that /reader never runs the login code.
+// Loaded on demand: only the sign-in pages need Clerk's forms.
 const Login = lazy(async () => ({
   default: (await import('./pages/Login')).Login,
+}));
+const SignUpPage = lazy(async () => ({
+  default: (await import('./pages/Login')).SignUpPage,
+}));
+const Welcome = lazy(async () => ({
+  default: (await import('./pages/Login')).Welcome,
 }));
 const RequireRole = lazy(async () => ({
   default: (await import('./auth/RequireRole')).RequireRole,
@@ -51,7 +57,9 @@ export function App() {
               }
             />
             <Route path="/lab" element={<Lab />} />
-            <Route path="/login" element={<Login />} />
+            <Route path="/login/*" element={<Login />} />
+            <Route path="/signup/*" element={<SignUpPage />} />
+            <Route path="/welcome" element={<Welcome />} />
             <Route path="*" element={<h1 className={pageTitle}>Not found</h1>} />
           </Routes>
         </Suspense>
