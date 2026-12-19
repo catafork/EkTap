@@ -1,0 +1,462 @@
+/** /api/admin, except cards. server/app.ts lets only an ADMIN in. */
+
+import { and, asc, eq, gt, sql } from 'drizzle-orm';
+import type { SQL } from 'drizzle-orm';
+import { Router } from 'express';
+import type { Response } from 'express';
+import type {
+  AdminFareTable,
+  AdminOperator,
+  AdminRoute,
+  AssignOwnerRequest,
+  ChangeRoleRequest,
+  CreateFareTableRequest,
+  CreateOperatorRequest,
+  CreateRouteRequest,
+  EditFareTableRequest,
+  EditOperatorRequest,
+  EditRouteRequest,
+  Page,
+  Person,
+  ReplaceStopsRequest,
+  RouteDetail,
+  RouteStopInput,
+} from '../shared/api.js';
+import { metresAlongRoute } from '../shared/distance.js';
+import { findFareTable } from '../shared/fares.js';
+import type { FareSlab } from '../shared/fares.js';
+import { PAISA_PER_RUPEE } from '../shared/money.js';
+import { isRole, ROLES } from '../shared/roles.js';
+import {
+  DEFAULT_OWNER_PERCENT,
+  FARE_MAX_KM,
+  FARE_MAX_PAISA,
+  FARE_MAX_SLABS,
+  NAME_MAX_LENGTH,
+  ROUTE_MAX_KM,
+  ROUTE_MAX_STOPS,
+} from './config.js';
+import type { Db } from './db/client.js';
+import { fareTables, operators, profiles, routes, routeStops, splitRules } from './db/schema.js';
+import { ApiProblem } from './errors.js';
+import { epochSeconds, loadFareTables } from './fareTables.js';
+import { hasId, newShortId } from './ids.js';
+import {
+  badRequest,
+  parseTimestamp,
+  readSearch,
+  requireNumber,
+  requireText,
+  requireWholeNumber,
+} from './input.js';
+import type { Unchecked } from './input.js';
+import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
+
+// ---- Operators ----
+
+const requireOwnerPercent = (value: unknown) => requireWholeNumber(value, 'ownerPercent', 0, 100);
+
+function selectOperators(db: Db, where: SQL | undefined) {
+  return db
+    .select({
+      id: operators.id,
+      name: operators.name,
+      status: operators.status,
+      ownerId: operators.ownerId,
+      ownerEmail: profiles.email,
+      // Without a rule the owner gets the whole fare.
+      ownerPercent: sql<number>`coalesce(${splitRules.ownerPercent}, 100)`,
+    })
+    .from(operators)
+    .leftJoin(profiles, eq(profiles.id, operators.ownerId))
+    .leftJoin(splitRules, eq(splitRules.operatorId, operators.id))
+    .where(where)
+    .$dynamic();
+}
+
+async function getOperator(db: Db, id: string): Promise<AdminOperator> {
+  const [operator] = await selectOperators(db, eq(operators.id, id));
+  if (operator === undefined) throw new ApiProblem('UNKNOWN_OPERATOR', 'There is no such operator.');
+  return operator;
+}
+
+async function setSplit(db: Db, operatorId: string, ownerPercent: number): Promise<void> {
+  const split = { ownerPercent, driverPercent: 100 - ownerPercent };
+  await db
+    .insert(splitRules)
+    .values({ operatorId, ...split })
+    .onConflictDoUpdate({ target: splitRules.operatorId, set: split });
+}
+
+// ---- Routes ----
+
+async function requireFareRegion(db: Db, value: unknown): Promise<string> {
+  const region = requireText(value, 'fareRegion', NAME_MAX_LENGTH);
+  if (findFareTable(region, epochSeconds(new Date()), await loadFareTables(db)) === null) {
+    throw badRequest(`No fares are in force for the region ${region}. Add a fare table first.`);
+  }
+  return region;
+}
+
+/** Check a route's whole list of stops and work out how far along each one is. */
+function requireStops(value: unknown) {
+  if (!Array.isArray(value) || value.length > ROUTE_MAX_STOPS) {
+    throw badRequest(`stops must be a list of up to ${ROUTE_MAX_STOPS} stops.`);
+  }
+  const stops = value.map((raw: unknown, i) => {
+    const stop = (raw ?? {}) as Unchecked<RouteStopInput>;
+    const what = `Stop ${i + 1}:`;
+    const manualKm = stop.manualKmFromStart ?? null;
+    return {
+      name: requireText(stop.name, `${what} name`, NAME_MAX_LENGTH),
+      nameNe:
+        (stop.nameNe ?? null) === null
+          ? null
+          : requireText(stop.nameNe, `${what} nameNe`, NAME_MAX_LENGTH),
+      lat: requireNumber(stop.lat, `${what} lat`, -90, 90),
+      lng: requireNumber(stop.lng, `${what} lng`, -180, 180),
+      manualMetres:
+        manualKm === null
+          ? null
+          : Math.round(
+              requireNumber(manualKm, `${what} manualKmFromStart`, 0, ROUTE_MAX_KM) * 1000,
+            ),
+    };
+  });
+  const metres = metresAlongRoute(stops);
+  return stops.map(({ manualMetres, ...stop }, i) => {
+    if (i > 0 && metres[i] < metres[i - 1]) {
+      throw badRequest(
+        `Stop ${i + 1}: manualKmFromStart is less than the stop before it, which is at ${metres[i - 1] / 1000} km.`,
+      );
+    }
+    return { ...stop, seq: i + 1, metresFromStart: metres[i], manualMetresFromStart: manualMetres };
+  });
+}
+
+type CheckedStops = ReturnType<typeof requireStops>;
+
+async function replaceStops(db: Db, routeId: string, stops: CheckedStops): Promise<void> {
+  // Nothing refers to a stop: trips keep their own positions and distance.
+  await db.delete(routeStops).where(eq(routeStops.routeId, routeId));
+  if (stops.length > 0) {
+    await db.insert(routeStops).values(stops.map((stop) => ({ ...stop, routeId })));
+  }
+}
+
+async function getRoute(db: Db, id: string): Promise<RouteDetail> {
+  const [route] = await db.select().from(routes).where(eq(routes.id, id));
+  if (route === undefined) throw new ApiProblem('UNKNOWN_ROUTE', 'There is no such route.');
+  const stops = await db
+    .select()
+    .from(routeStops)
+    .where(eq(routeStops.routeId, id))
+    .orderBy(asc(routeStops.seq));
+  return {
+    ...route,
+    stops: stops.map((stop) => ({
+      seq: stop.seq,
+      name: stop.name,
+      nameNe: stop.nameNe,
+      lat: stop.lat,
+      lng: stop.lng,
+      kmFromStart: stop.metresFromStart / 1000,
+      manualKmFromStart:
+        stop.manualMetresFromStart === null ? null : stop.manualMetresFromStart / 1000,
+    })),
+  };
+}
+
+// ---- People ----
+
+function person(row: typeof profiles.$inferSelect): Person {
+  return {
+    id: row.id,
+    email: row.email,
+    role: row.role,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+// ---- Fare tables ----
+
+function requireFare(value: unknown, what: string): number {
+  const paisa = requireWholeNumber(value, what, PAISA_PER_RUPEE, FARE_MAX_PAISA);
+  // Every fare is rounded to a whole rupee, so anything else would not be what is charged.
+  if (paisa % PAISA_PER_RUPEE !== 0) {
+    throw badRequest(`${what} must be whole rupees, in paisa: Rs 24 is 2400.`);
+  }
+  return paisa;
+}
+
+function requireFares(input: Unchecked<EditFareTableRequest>) {
+  if (
+    !Array.isArray(input.slabs) ||
+    input.slabs.length === 0 ||
+    input.slabs.length > FARE_MAX_SLABS
+  ) {
+    throw badRequest(`slabs must be a list of 1 to ${FARE_MAX_SLABS} slabs.`);
+  }
+  const slabs = input.slabs.map((raw: unknown, i): FareSlab => {
+    const slab = (raw ?? {}) as Unchecked<FareSlab>;
+    return {
+      upToKm: requireNumber(slab.upToKm, `Slab ${i + 1}: upToKm`, 0.1, FARE_MAX_KM),
+      farePaisa: requireFare(slab.farePaisa, `Slab ${i + 1}: farePaisa`),
+    };
+  });
+  slabs.forEach((slab, i) => {
+    if (i > 0 && slab.upToKm <= slabs[i - 1].upToKm) {
+      throw badRequest(`Slab ${i + 1}: upToKm must be more than the slab before it.`);
+    }
+  });
+  return { slabs, aboveTopSlabPaisa: requireFare(input.aboveTopSlabPaisa, 'aboveTopSlabPaisa') };
+}
+
+function adminFareTable(row: typeof fareTables.$inferSelect): AdminFareTable {
+  return {
+    id: row.id,
+    region: row.region,
+    effectiveFrom: row.effectiveFrom.toISOString(),
+    started: row.effectiveFrom.getTime() <= Date.now(),
+    slabs: row.slabs,
+    aboveTopSlabPaisa: row.aboveTopSlabPaisa,
+  };
+}
+
+export function adminRouter(db: Db): Router {
+  const router = Router();
+
+  router.get('/operators', async (req, res: Response<Page<AdminOperator>>) => {
+    const { limit, after } = readPage(req.query);
+    const rows = await selectOperators(db, afterId(operators.id, after))
+      .orderBy(idOrder(operators.id))
+      .limit(limit + 1);
+    res.json(toPage(rows, limit, (row) => [row.id], (row) => row));
+  });
+
+  router.post('/operators', async (req, res: Response<AdminOperator>) => {
+    const input = (req.body ?? {}) as Unchecked<CreateOperatorRequest>;
+    const name = requireText(input.name, 'name', NAME_MAX_LENGTH);
+    const ownerPercent = requireOwnerPercent(input.ownerPercent ?? DEFAULT_OWNER_PERCENT);
+    const id = newShortId();
+    await db.transaction(async (tx) => {
+      await tx.insert(operators).values({ id, name });
+      await setSplit(tx, id, ownerPercent);
+    });
+    res.status(201).json(await getOperator(db, id));
+  });
+
+  router.patch('/operators/:id', async (req, res: Response<AdminOperator>) => {
+    const input = (req.body ?? {}) as Unchecked<EditOperatorRequest>;
+    if (input.name === undefined && input.ownerPercent === undefined) {
+      throw badRequest('Give a name or an ownerPercent to change.');
+    }
+    const name =
+      input.name === undefined ? undefined : requireText(input.name, 'name', NAME_MAX_LENGTH);
+    const ownerPercent =
+      input.ownerPercent === undefined ? undefined : requireOwnerPercent(input.ownerPercent);
+    const { id } = await getOperator(db, req.params.id);
+    await db.transaction(async (tx) => {
+      if (name !== undefined) await tx.update(operators).set({ name }).where(eq(operators.id, id));
+      if (ownerPercent !== undefined) await setSplit(tx, id, ownerPercent);
+    });
+    res.json(await getOperator(db, id));
+  });
+
+  router.post('/operators/:id/approve', async (req, res: Response<AdminOperator>) => {
+    await db
+      .update(operators)
+      .set({ status: 'APPROVED' })
+      .where(eq(operators.id, req.params.id));
+    res.json(await getOperator(db, req.params.id));
+  });
+
+  router.put('/operators/:id/owner', async (req, res: Response<AdminOperator>) => {
+    const { profileId } = (req.body ?? {}) as Unchecked<AssignOwnerRequest>;
+    const { id } = await getOperator(db, req.params.id);
+    const [owner] = await db
+      .select()
+      .from(profiles)
+      .where(hasId(profiles.id, requireText(profileId, 'profileId', NAME_MAX_LENGTH)));
+    if (owner === undefined) throw new ApiProblem('NO_SUCH_PROFILE', 'There is no such person.');
+    if (owner.role !== 'OWNER') {
+      throw new ApiProblem('NOT_AN_OWNER', 'Give this person the role OWNER first.');
+    }
+    await db.update(operators).set({ ownerId: owner.id }).where(eq(operators.id, id));
+    res.json(await getOperator(db, id));
+  });
+
+  router.get('/routes', async (req, res: Response<Page<AdminRoute>>) => {
+    const { limit, after } = readPage(req.query);
+    const rows = await db
+      .select()
+      .from(routes)
+      .where(afterId(routes.id, after))
+      .orderBy(idOrder(routes.id))
+      .limit(limit + 1);
+    res.json(toPage(rows, limit, (row) => [row.id], (row) => row));
+  });
+
+  router.post('/routes', async (req, res: Response<RouteDetail>) => {
+    const input = (req.body ?? {}) as Unchecked<CreateRouteRequest>;
+    const name = requireText(input.name, 'name', NAME_MAX_LENGTH);
+    const stops = requireStops(input.stops ?? []);
+    const fareRegion = await requireFareRegion(db, input.fareRegion);
+    const id = newShortId();
+    await db.transaction(async (tx) => {
+      await tx.insert(routes).values({ id, name, fareRegion });
+      await replaceStops(tx, id, stops);
+    });
+    res.status(201).json(await getRoute(db, id));
+  });
+
+  router.get('/routes/:id', async (req, res: Response<RouteDetail>) => {
+    res.json(await getRoute(db, req.params.id));
+  });
+
+  router.patch('/routes/:id', async (req, res: Response<RouteDetail>) => {
+    const input = (req.body ?? {}) as Unchecked<EditRouteRequest>;
+    if (input.name === undefined && input.fareRegion === undefined) {
+      throw badRequest('Give a name or a fareRegion to change.');
+    }
+    const { id } = await getRoute(db, req.params.id);
+    await db
+      .update(routes)
+      .set({
+        name:
+          input.name === undefined ? undefined : requireText(input.name, 'name', NAME_MAX_LENGTH),
+        fareRegion:
+          input.fareRegion === undefined
+            ? undefined
+            : await requireFareRegion(db, input.fareRegion),
+      })
+      .where(eq(routes.id, id));
+    res.json(await getRoute(db, id));
+  });
+
+  router.put('/routes/:id/stops', async (req, res: Response<RouteDetail>) => {
+    const input = (req.body ?? {}) as Unchecked<ReplaceStopsRequest>;
+    const stops = requireStops(input.stops);
+    const { id } = await getRoute(db, req.params.id);
+    await db.transaction(async (tx) => {
+      // Two admins saving at once take turns, instead of mixing their stops.
+      await tx.select().from(routes).where(eq(routes.id, id)).for('no key update');
+      await replaceStops(tx, id, stops);
+    });
+    res.json(await getRoute(db, id));
+  });
+
+  router.get('/profiles', async (req, res: Response<Page<Person>>) => {
+    const { limit, after } = readPage(req.query);
+    const search = readSearch(req.query.search).toLowerCase();
+    const rows = await db
+      .select()
+      .from(profiles)
+      .where(
+        and(
+          sql`strpos(lower(coalesce(${profiles.email}, '')), ${search}) > 0`,
+          afterNewest(profiles.createdAt, profiles.id, after),
+        ),
+      )
+      .orderBy(...newestFirst(profiles.createdAt, profiles.id))
+      .limit(limit + 1);
+    res.json(toPage(rows, limit, (row) => [row.createdAt.toISOString(), row.id], person));
+  });
+
+  router.patch('/profiles/:id', async (req, res: Response<Person>) => {
+    const { role } = (req.body ?? {}) as Unchecked<ChangeRoleRequest>;
+    if (!isRole(role)) {
+      throw new ApiProblem('UNKNOWN_ROLE', `role must be ${ROLES.join(' or ')}.`);
+    }
+    const updated = await db.transaction(async (tx) => {
+      // Locked, so two admins cannot remove each other at the same moment.
+      const admins = await tx
+        .select({ id: profiles.id })
+        .from(profiles)
+        .where(eq(profiles.role, 'ADMIN'))
+        .orderBy(profiles.id)
+        .for('update');
+      if (role !== 'ADMIN' && admins.length === 1 && admins[0].id === req.params.id.toLowerCase()) {
+        throw new ApiProblem(
+          'LAST_ADMIN',
+          'This is the only admin. Make someone else an admin first.',
+        );
+      }
+      const [row] = await tx
+        .update(profiles)
+        .set({ role })
+        .where(hasId(profiles.id, req.params.id.toLowerCase()))
+        .returning();
+      return row;
+    });
+    if (updated === undefined) throw new ApiProblem('NO_SUCH_PROFILE', 'There is no such person.');
+    res.json(person(updated));
+  });
+
+  router.get('/fare-tables', async (req, res: Response<Page<AdminFareTable>>) => {
+    const { limit, after } = readPage(req.query);
+    const { effectiveFrom, id } = fareTables;
+    const rows = await db
+      .select()
+      .from(fareTables)
+      .where(afterNewest(effectiveFrom, id, after))
+      .orderBy(...newestFirst(effectiveFrom, id))
+      .limit(limit + 1);
+    res.json(toPage(rows, limit, (row) => [row.effectiveFrom.toISOString(), row.id], adminFareTable));
+  });
+
+  router.post('/fare-tables', async (req, res: Response<AdminFareTable>) => {
+    const input = (req.body ?? {}) as Unchecked<CreateFareTableRequest>;
+    const fares = requireFares(input);
+    if (typeof input.region !== 'string' || !/^[A-Z][A-Z0-9_]{1,49}$/.test(input.region)) {
+      throw badRequest('region must be capitals, digits and _, like KATHMANDU_VALLEY.');
+    }
+    const { region } = input as { region: string };
+    const start = parseTimestamp(input.effectiveFrom);
+    if (start === null) {
+      throw badRequest('effectiveFrom must be a full time, like 2027-01-01T00:00:00.000Z.');
+    }
+    // Fares work in whole seconds.
+    const effectiveFrom = new Date(epochSeconds(start) * 1000);
+    // A start in the past would change what trips that have not synced yet are charged.
+    // A region with no fares has no trips, so its first table may start at any time.
+    if (
+      effectiveFrom.getTime() <= Date.now() &&
+      (await db.$count(fareTables, eq(fareTables.region, region))) > 0
+    ) {
+      throw badRequest(`effectiveFrom must be in the future: ${region} already has fares.`);
+    }
+    const [created] = await db
+      .insert(fareTables)
+      .values({ region, effectiveFrom, ...fares })
+      .onConflictDoNothing()
+      .returning();
+    if (created === undefined) {
+      throw new ApiProblem('FARE_DATE_TAKEN', `${region} already has fares that start then.`);
+    }
+    res.status(201).json(adminFareTable(created));
+  });
+
+  router.put('/fare-tables/:id', async (req, res: Response<AdminFareTable>) => {
+    const fares = requireFares((req.body ?? {}) as Unchecked<EditFareTableRequest>);
+    const thisOne = hasId(fareTables.id, req.params.id);
+    const [updated] = await db
+      .update(fareTables)
+      .set(fares)
+      .where(and(thisOne, gt(fareTables.effectiveFrom, sql`now()`)))
+      .returning();
+    if (updated !== undefined) {
+      res.json(adminFareTable(updated));
+      return;
+    }
+    if ((await db.$count(fareTables, thisOne)) === 0) {
+      throw new ApiProblem('UNKNOWN_FARE_TABLE', 'There is no such fare table.');
+    }
+    throw new ApiProblem(
+      'FARE_TABLE_IN_USE',
+      'These fares have already started. Add a new table with a later start instead.',
+    );
+  });
+
+  return router;
+}

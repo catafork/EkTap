@@ -9,7 +9,17 @@ import { expect, it } from 'vitest';
 import { MIGRATIONS_FOLDER } from '../config.js';
 import { driverPayablePaisa } from '../ledger.js';
 import { unbalancedTransactions } from '../testApi.js';
-import { cards, devices, drivers, ledgerEntries, trips, vehicles } from './schema.js';
+import { FARE_TABLES } from '../../shared/fares.js';
+import { loadFareTables } from '../fareTables.js';
+import {
+  cards,
+  devices,
+  drivers,
+  ledgerEntries,
+  operators,
+  trips,
+  vehicles,
+} from './schema.js';
 
 const MIGRATIONS_BEFORE_DRIVERS = 4;
 
@@ -78,6 +88,15 @@ it('gives every old phone, trip and wage a driver', async () => {
   expect(await driverPayablePaisa(db, ram.id)).toBe(1200);
   expect(await driverPayablePaisa(db, sita.id)).toBe(0);
   expect(await unbalancedTransactions(db)).toEqual([]);
+
+  expect(phones.map((phone) => phone.lastSyncAt !== null)).toEqual([true, false, true]);
+  // Both were working already, so neither has to wait for approval.
+  expect((await db.select().from(operators)).map((row) => row.status)).toEqual([
+    'APPROVED',
+    'APPROVED',
+  ]);
+  // No seed has run here, and the fares are the ones the code used to hold.
+  expect(await loadFareTables(db)).toEqual(FARE_TABLES);
 
   expect((await db.select().from(vehicles)).every((row) => row.plate === row.id)).toBe(true);
   expect((await db.select().from(cards))[0].tagSerial).toBe('04A22B1C');

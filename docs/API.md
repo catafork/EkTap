@@ -4,7 +4,7 @@ Every route the server has. The TypeScript types of each input and output are
 in `shared/api.ts`, and the server uses the same ones:
 
 ```ts
-import type { CardsResponse } from '../../shared/api';
+import type { AdminCard, Page } from '../../shared/api';
 ```
 
 - All paths start with `/api`. Bodies are JSON, sent with
@@ -23,22 +23,34 @@ import type { CardsResponse } from '../../shared/api';
 
 A website user has one role: `PASSENGER`, `OWNER` or `ADMIN`.
 `/api/wallet/*` is for passengers, `/api/owner/*` for owners and
-`/api/admin/*` for admins. There are no wallet or owner routes yet.
+`/api/admin/*` for admins. There are no wallet routes yet.
 
 ## Errors
 
-A refusal has a status code and this body (`ApiError`):
+Every refusal has a status code and this body (`ApiError`). Use `error` in code.
+`message` is plain English and can be shown to a person.
 
 ```json
-{ "error": "WRONG_ROLE" }
+{ "error": "PLATE_TAKEN", "message": "You already have a vehicle with the plate Ko 1 Kha 4567." }
 ```
 
-Every website route except health can answer:
+Any route can answer:
+
+| Status | `error` | Meaning |
+| --- | --- | --- |
+| 400 | `BAD_REQUEST` | Something sent is missing or wrong. `message` says what. |
+| 404 | `NOT_FOUND` | There is no route at this address |
+| 413 | `TOO_LARGE` | The body is over 100 KB |
+| 500 | `SERVER_ERROR` | Something broke on the server. Trying again may work. |
+
+Every website route except health can also answer:
 
 | Status | `error` | Meaning |
 | --- | --- | --- |
 | 401 | `NOT_SIGNED_IN` | No token, or an expired one |
 | 403 | `WRONG_ROLE` | Signed in, but not with the role this route needs |
+
+The errors listed under each route are on top of these.
 
 Every `/api/sync` route can answer:
 
@@ -47,9 +59,17 @@ Every `/api/sync` route can answer:
 | 401 | `NOT_PAIRED` | The token does not belong to any phone |
 | 403 | `DEVICE_REVOKED` | The phone was revoked. See the note under each route. |
 
-Three answers come from the framework and have **no JSON body**, so check the
-status before reading one: 400 for a body that is not JSON, 404 for a path that
-does not exist, and 500 when something broke on the server.
+## Lists
+
+Every list under `/api/admin` and `/api/owner` comes in pages (`Page<T>`):
+
+- `?limit=` is how many to send: 1 to 100, or 50 when left out.
+- `nextCursor` is `null` on the last page. Otherwise send it back as `?cursor=`
+  to get the next one. Do not build or change a cursor yourself.
+
+```json
+{ "items": [], "nextCursor": "WyIwNEEyMkIxQzVEODAwMSJd" }
+```
 
 ---
 
@@ -95,7 +115,8 @@ The vehicles a driver may work on: all those of the driver's operator.
 
 - **Role:** none
 - **Input:** `?code=` the driver's sign-in code, in any case
-- **Output:** `BusesResponse`. An empty list when the code is wrong.
+- **Output:** `BusesResponse`. An empty list when the code is wrong, the driver is
+  disabled or the operator is not approved. Retired vehicles are left out.
 - **Errors:** 429 `TOO_MANY_TRIES`
 
 `GET /api/auth/buses?code=DEMO01`
@@ -122,8 +143,7 @@ shift, and each shift gets a new token. Wages go to the driver whose code it is.
 - **Role:** none
 - **Input:** `PairDeviceRequest`
 - **Output:** `PairDeviceResponse`
-- **Errors:** 400 `BAD_REQUEST` (a field is missing or empty), 401
-  `UNKNOWN_CODE_OR_BUS`, 429 `TOO_MANY_TRIES`
+- **Errors:** 401 `UNKNOWN_CODE_OR_BUS`, 429 `TOO_MANY_TRIES`
 
 ```json
 { "code": "DEMO01", "busId": "DEMO-BUS-1", "conductorName": "Ram" }
@@ -235,8 +255,8 @@ Upload taps, at most 500 at a time. Send them as often as needed: each
   `END` (closed by End trip) or `CANCEL` (closed free of charge).
 - **Output:** `SyncEventsResponse`: one result for each tap, not always in the
   order sent. Match them by `clientId`.
-- **Errors:** 400 `BAD_REQUEST` (no `events` list, or over 500), 401
-  `NOT_PAIRED`, 403 `DEVICE_REVOKED` once the phone has been revoked for 24 hours
+- **Errors:** 401 `NOT_PAIRED`, 403 `DEVICE_REVOKED` once the phone has been
+  revoked for 24 hours
 
 For the first 24 hours after a phone is revoked, taps made before that moment
 are accepted and marked for review. Later ones are `rejected`.
@@ -295,23 +315,22 @@ are accepted and marked for review. Later ones are `rejected`.
 
 ## Admin: cards
 
-All of these need the role `ADMIN`, and can answer `NOT_SIGNED_IN` and
-`WRONG_ROLE`. Those that take a card id can answer 400 `INVALID_CARD_ID`.
+Those that take a card id can answer 400 `INVALID_CARD_ID`.
 
 ### GET /api/admin/cards
 
-Registered cards in id order, 50 to a page.
+Registered cards in id order.
 
 - **Role:** `ADMIN`
-- **Input:** `?search=` any part of a card id, `?page=` from 1. Both optional.
-- **Output:** `CardsResponse`. `total` counts every match, not just this page.
-- **Errors:** 400 `INVALID_PAGE`
+- **Input:** `?search=` any part of a card id, `?limit=`, `?cursor=`
+- **Output:** `Page<AdminCard>`
+- **Errors:** none of its own
 
-`GET /api/admin/cards?search=2b1c&page=1`
+`GET /api/admin/cards?search=2b1c`
 
 ```json
 {
-  "cards": [
+  "items": [
     {
       "uid": "04A22B1C5D8001",
       "tier": "STUDENT",
@@ -322,9 +341,7 @@ Registered cards in id order, 50 to a page.
       "updatedAt": "2026-12-19T10:00:00.000Z"
     }
   ],
-  "page": 1,
-  "pageSize": 50,
-  "total": 1
+  "nextCursor": null
 }
 ```
 
@@ -365,23 +382,25 @@ entry are saved together or not at all.
 
 ### GET /api/admin/cards/unknown
 
-The 50 unregistered cards that phones asked about last, newest first. A card
+Unregistered cards that phones asked about, the last one seen first. A card
 leaves the list when it is registered.
 
 - **Role:** `ADMIN`
-- **Output:** `UnknownCardsResponse`
-- **Errors:** only the login ones
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<UnknownCard>`
+- **Errors:** none of its own
 
 ```json
 {
-  "cards": [
+  "items": [
     {
       "uid": "04A22B1C5D8001",
       "timesSeen": 2,
       "firstSeenAt": "2026-12-19T09:40:00.000Z",
       "lastSeenAt": "2026-12-19T09:52:00.000Z"
     }
-  ]
+  ],
+  "nextCursor": null
 }
 ```
 
@@ -434,7 +453,337 @@ Make a blocked card work again. Input, output and errors are the same as for
 { "reason": "Found again" }
 ```
 
-## Admin: everything else
+## Admin: operators
+
+An operator is a business that runs vehicles. It starts as `PENDING`: its owner
+can add vehicles and drivers, but the drivers cannot start a shift until an admin
+approves it.
+
+### GET /api/admin/operators
+
+Every operator, in id order.
+
+- **Role:** `ADMIN`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<AdminOperator>`
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "KOSHI-FLEET",
+      "name": "Koshi Fleet",
+      "status": "APPROVED",
+      "ownerId": "5e0c8a2e-6f0b-4c39-9d8e-0d3f7a1b2c4d",
+      "ownerEmail": "koshi.owner@ektap.test",
+      "ownerPercent": 70
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### POST /api/admin/operators
+
+Create an operator. It has no owner yet and is `PENDING`.
+
+- **Role:** `ADMIN`
+- **Input:** `CreateOperatorRequest`. `ownerPercent` is the owner's share of each
+  fare, 0 to 100, and 70 when left out. The driver gets the rest.
+- **Output:** 201 with an `AdminOperator`
+- **Errors:** none of its own
+
+```json
+{ "name": "Morang Yatayat", "ownerPercent": 70 }
+```
+
+```json
+{
+  "id": "x3Yb0q_9TzKd",
+  "name": "Morang Yatayat",
+  "status": "PENDING",
+  "ownerId": null,
+  "ownerEmail": null,
+  "ownerPercent": 70
+}
+```
+
+### PATCH /api/admin/operators/:id
+
+Change the name, the share, or both. A new share applies to rides charged from
+now on.
+
+- **Role:** `ADMIN`
+- **Input:** `EditOperatorRequest`
+- **Output:** the changed `AdminOperator`
+- **Errors:** 404 `UNKNOWN_OPERATOR`
+
+```json
+{ "ownerPercent": 65 }
+```
+
+### POST /api/admin/operators/:id/approve
+
+Let the operator's drivers start shifts. Approving twice changes nothing.
+
+- **Role:** `ADMIN`
+- **Input:** none
+- **Output:** the changed `AdminOperator`
+- **Errors:** 404 `UNKNOWN_OPERATOR`
+
+`POST /api/admin/operators/x3Yb0q_9TzKd/approve`
+
+### PUT /api/admin/operators/:id/owner
+
+Say whose login the operator belongs to. This replaces any owner it had. One
+person can own several operators.
+
+- **Role:** `ADMIN`
+- **Input:** `AssignOwnerRequest`: an `id` from `GET /api/admin/profiles`
+- **Output:** the changed `AdminOperator`
+- **Errors:** 404 `UNKNOWN_OPERATOR`, 404 `NO_SUCH_PROFILE`, 400 `NOT_AN_OWNER`
+  (change their role to `OWNER` first)
+
+```json
+{ "profileId": "5e0c8a2e-6f0b-4c39-9d8e-0d3f7a1b2c4d" }
+```
+
+## Admin: routes and stops
+
+### GET /api/admin/routes
+
+Every route, in id order, without its stops.
+
+- **Role:** `ADMIN`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<AdminRoute>`
+- **Errors:** none of its own
+
+```json
+{
+  "items": [{ "id": "DEMO-R1", "name": "Demo route 1", "fareRegion": "KATHMANDU_VALLEY" }],
+  "nextCursor": null
+}
+```
+
+### POST /api/admin/routes
+
+Create a route, with its stops or without.
+
+- **Role:** `ADMIN`
+- **Input:** `CreateRouteRequest`. `fareRegion` must have fares in force. Stops
+  work as they do in `PUT /api/admin/routes/:id/stops`.
+- **Output:** 201 with a `RouteDetail`
+- **Errors:** none of its own
+
+```json
+{
+  "name": "City",
+  "fareRegion": "KATHMANDU_VALLEY",
+  "stops": [
+    { "name": "Traffic Chowk", "nameNe": "ट्राफिक चोक", "lat": 26.4525, "lng": 87.2718 },
+    { "name": "Rani", "lat": 26.4725, "lng": 87.2718, "manualKmFromStart": 3 }
+  ]
+}
+```
+
+```json
+{
+  "id": "Qm4t8ZpR_1aC",
+  "name": "City",
+  "fareRegion": "KATHMANDU_VALLEY",
+  "stops": [
+    {
+      "seq": 1,
+      "name": "Traffic Chowk",
+      "nameNe": "ट्राफिक चोक",
+      "lat": 26.4525,
+      "lng": 87.2718,
+      "kmFromStart": 0,
+      "manualKmFromStart": null
+    },
+    {
+      "seq": 2,
+      "name": "Rani",
+      "nameNe": null,
+      "lat": 26.4725,
+      "lng": 87.2718,
+      "kmFromStart": 3,
+      "manualKmFromStart": 3
+    }
+  ]
+}
+```
+
+### GET /api/admin/routes/:id
+
+One route with its stops in order.
+
+- **Role:** `ADMIN`
+- **Input:** the route id in the path
+- **Output:** `RouteDetail`, as above
+- **Errors:** 404 `UNKNOWN_ROUTE`
+
+`GET /api/admin/routes/Qm4t8ZpR_1aC`
+
+### PATCH /api/admin/routes/:id
+
+Change the name, the fare region, or both. Rides that have not been charged yet
+are charged at the new region's fares.
+
+- **Role:** `ADMIN`
+- **Input:** `EditRouteRequest`
+- **Output:** the changed `RouteDetail`
+- **Errors:** 404 `UNKNOWN_ROUTE`
+
+```json
+{ "name": "City loop" }
+```
+
+### PUT /api/admin/routes/:id/stops
+
+Save a route's whole list of stops, up to 200. The order of the list is the order
+of the stops, so this one route adds, edits, reorders and removes them.
+
+`kmFromStart` is worked out from the positions: the straight lines from stop to
+stop added up. Where the road bends a lot, give `manualKmFromStart`, and the
+stops after it carry on from there. It may not be less than the stop before.
+
+You can send back what `GET /api/admin/routes/:id` gave you. `seq` and
+`kmFromStart` are ignored and worked out again.
+
+- **Role:** `ADMIN`
+- **Input:** `ReplaceStopsRequest`
+- **Output:** the changed `RouteDetail`
+- **Errors:** 404 `UNKNOWN_ROUTE`
+
+```json
+{
+  "stops": [
+    { "name": "Rani", "lat": 26.4725, "lng": 87.2718 },
+    { "name": "Traffic Chowk", "lat": 26.4525, "lng": 87.2718, "manualKmFromStart": 3 }
+  ]
+}
+```
+
+## Admin: people
+
+### GET /api/admin/profiles
+
+Everyone who has signed in, the newest first.
+
+- **Role:** `ADMIN`
+- **Input:** `?search=` any part of an email, `?limit=`, `?cursor=`
+- **Output:** `Page<Person>`. `email` is null until the person next uses the site,
+  for anyone who signed in before emails were saved.
+- **Errors:** none of its own
+
+`GET /api/admin/profiles?search=koshi`
+
+```json
+{
+  "items": [
+    {
+      "id": "5e0c8a2e-6f0b-4c39-9d8e-0d3f7a1b2c4d",
+      "email": "koshi.owner@ektap.test",
+      "role": "OWNER",
+      "createdAt": "2026-12-19T10:00:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### PATCH /api/admin/profiles/:id
+
+Change a person's role. It takes effect on their next request.
+
+- **Role:** `ADMIN`
+- **Input:** `ChangeRoleRequest`
+- **Output:** the changed `Person`
+- **Errors:** 400 `UNKNOWN_ROLE`, 404 `NO_SUCH_PROFILE`, 409 `LAST_ADMIN` (there
+  must always be one)
+
+```json
+{ "role": "OWNER" }
+```
+
+## Admin: fares
+
+The server charges every ride from these tables, by the time the ride began. Each
+region has versions, and the newest one that has started is in force. Phones get
+it on their next sync. A phone that is offline when fares change shows the old
+fare, but the card is charged the right one.
+
+### GET /api/admin/fare-tables
+
+Every version of every region's fares, the latest start first.
+
+- **Role:** `ADMIN`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<AdminFareTable>`. A table with `started: true` can never be
+  changed.
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "8d1f7c52-2a77-4a0e-b7f5-3f0e6f1c9b21",
+      "region": "KATHMANDU_VALLEY",
+      "effectiveFrom": "2025-01-01T00:00:00.000Z",
+      "started": true,
+      "slabs": [
+        { "upToKm": 5, "farePaisa": 2400 },
+        { "upToKm": 10, "farePaisa": 3300 }
+      ],
+      "aboveTopSlabPaisa": 5000
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### POST /api/admin/fare-tables
+
+Add a version. `effectiveFrom` must be in the future, so that rides already made
+keep their price. Only a region's first table may start in the past, and naming a
+new region is how you create one.
+
+- **Role:** `ADMIN`
+- **Input:** `CreateFareTableRequest`. Slabs go up by `upToKm`, and
+  `aboveTopSlabPaisa` is the fare beyond the last. Fares are for a regular
+  passenger, in whole rupees, from Rs 1 to Rs 10,000.
+- **Output:** 201 with an `AdminFareTable`
+- **Errors:** 409 `FARE_DATE_TAKEN`
+
+```json
+{
+  "region": "KATHMANDU_VALLEY",
+  "effectiveFrom": "2027-04-14T00:00:00.000Z",
+  "slabs": [
+    { "upToKm": 5, "farePaisa": 2700 },
+    { "upToKm": 10, "farePaisa": 3600 }
+  ],
+  "aboveTopSlabPaisa": 5500
+}
+```
+
+### PUT /api/admin/fare-tables/:id
+
+Correct a version that has not started yet.
+
+- **Role:** `ADMIN`
+- **Input:** `EditFareTableRequest`: all the slabs, and the fare above them
+- **Output:** the changed `AdminFareTable`
+- **Errors:** 404 `UNKNOWN_FARE_TABLE`, 409 `FARE_TABLE_IN_USE`
+
+```json
+{ "slabs": [{ "upToKm": 5, "farePaisa": 2800 }], "aboveTopSlabPaisa": 5500 }
+```
+
+## Admin: trips
 
 ### POST /api/admin/close-forgotten-trips
 
@@ -444,25 +793,222 @@ tier. If the real tap out is uploaded later, the charge is corrected.
 - **Role:** `ADMIN`
 - **Input:** none
 - **Output:** `CloseForgottenTripsResponse`
-- **Errors:** only the login ones
+- **Errors:** none of its own
 
 ```json
 { "closed": 3 }
 ```
 
-### PATCH /api/admin/profiles/:id
+---
 
-Change a user's role. The user must have signed in at least once.
+## Owner
 
-- **Role:** `ADMIN`
-- **Input:** `ChangeRoleRequest`, and the user's Supabase id in the path
-- **Output:** `ProfileResponse`
-- **Errors:** 400 `UNKNOWN_ROLE`, 404 `NO_SUCH_PROFILE`
+An owner sees and changes only what belongs to their own operators. Anything else
+answers 404, exactly as if it did not exist. An owner with no operator yet gets
+empty lists.
+
+Nothing is deleted. Vehicles are retired and drivers disabled, because old trips
+still need them.
+
+### GET /api/owner/operators
+
+The owner's operators. The other routes take an `operatorId` from here.
+
+- **Role:** `OWNER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<OwnerOperator>`
+- **Errors:** none of its own
 
 ```json
-{ "role": "OWNER" }
+{
+  "items": [
+    { "id": "KOSHI-FLEET", "name": "Koshi Fleet", "status": "APPROVED", "ownerPercent": 70 }
+  ],
+  "nextCursor": null
+}
 ```
 
+### GET /api/owner/routes
+
+Every route, to choose one for a vehicle. Routes are shared by all operators.
+
+- **Role:** `OWNER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<OwnerRoute>`
+- **Errors:** none of its own
+
 ```json
-{ "id": "5e0c8a2e-6f0b-4c39-9d8e-0d3f7a1b2c4d", "role": "OWNER" }
+{ "items": [{ "id": "DEMO-R1", "name": "Demo route 1" }], "nextCursor": null }
 ```
+
+### GET /api/owner/vehicles
+
+The owner's vehicles, retired ones too.
+
+- **Role:** `OWNER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<OwnerVehicle>`
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "DEMO-BUS-1",
+      "operatorId": "KOSHI-FLEET",
+      "plate": "DEMO Kha 2001",
+      "kind": "BUS",
+      "routeId": "DEMO-R1",
+      "routeName": "Demo route 1",
+      "status": "ACTIVE"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### POST /api/owner/vehicles
+
+Add a vehicle.
+
+- **Role:** `OWNER`
+- **Input:** `AddVehicleRequest`. `kind` is `TEMPO` or `BUS`.
+- **Output:** 201 with an `OwnerVehicle`
+- **Errors:** 404 `UNKNOWN_OPERATOR`, 404 `UNKNOWN_ROUTE`, 409 `PLATE_TAKEN` (the
+  same operator already has it, in capitals or not)
+
+```json
+{
+  "operatorId": "KOSHI-FLEET",
+  "plate": "Ko 1 Kha 4567",
+  "kind": "BUS",
+  "routeId": "DEMO-R1"
+}
+```
+
+### PATCH /api/owner/vehicles/:id
+
+Change the plate, the route, or both. Phones already on the vehicle get the new
+route on their next sync.
+
+- **Role:** `OWNER`
+- **Input:** `EditVehicleRequest`
+- **Output:** the changed `OwnerVehicle`
+- **Errors:** 404 `UNKNOWN_VEHICLE`, 404 `UNKNOWN_ROUTE`, 409 `PLATE_TAKEN`, 409
+  `VEHICLE_RETIRED`
+
+```json
+{ "routeId": "DEMO-R2" }
+```
+
+### POST /api/owner/vehicles/:id/retire
+
+Take a vehicle out of service. No new shift can start on it, and its plate can be
+used again. A phone that is already on it keeps working until it is revoked.
+
+- **Role:** `OWNER`
+- **Input:** none
+- **Output:** the changed `OwnerVehicle`
+- **Errors:** 404 `UNKNOWN_VEHICLE`
+
+`POST /api/owner/vehicles/DEMO-BUS-1/retire`
+
+### GET /api/owner/drivers
+
+The owner's drivers with their sign-in codes, disabled ones too.
+
+- **Role:** `OWNER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<OwnerDriver>`
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10",
+      "operatorId": "KOSHI-FLEET",
+      "name": "Sita",
+      "code": "K7PM2XQD",
+      "status": "ACTIVE"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### POST /api/owner/drivers
+
+Add a driver. The answer has the `code` they type into the app at every shift.
+
+- **Role:** `OWNER`
+- **Input:** `AddDriverRequest`
+- **Output:** 201 with an `OwnerDriver`
+- **Errors:** 404 `UNKNOWN_OPERATOR`
+
+```json
+{ "operatorId": "KOSHI-FLEET", "name": "Sita" }
+```
+
+### POST /api/owner/drivers/:id/disable
+
+Stop a driver's code from starting shifts. A phone they are already signed in on
+keeps working until it is revoked. They are still owed what they earned.
+
+- **Role:** `OWNER`
+- **Input:** none
+- **Output:** the changed `OwnerDriver`
+- **Errors:** 404 `UNKNOWN_DRIVER`
+
+`POST /api/owner/drivers/c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10/disable`
+
+### POST /api/owner/drivers/:id/new-code
+
+Replace a driver's code. The old one stops working at once. A shift already
+started is not affected.
+
+- **Role:** `OWNER`
+- **Input:** none
+- **Output:** the changed `OwnerDriver`
+- **Errors:** 404 `UNKNOWN_DRIVER`, 409 `DRIVER_DISABLED`
+
+`POST /api/owner/drivers/c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10/new-code`
+
+### GET /api/owner/phones
+
+Every phone signed in on the owner's vehicles, the newest first. The app makes a
+new one for each shift.
+
+- **Role:** `OWNER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<OwnerPhone>`
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "kq0Zr3T1x8uWm5nB7cVd2A",
+      "driver": { "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10", "name": "Sita" },
+      "vehicle": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001" },
+      "status": "ACTIVE",
+      "pairedAt": "2026-12-19T03:10:00.000Z",
+      "lastSyncAt": "2026-12-19T09:58:12.000Z",
+      "revokedAt": null
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### POST /api/owner/phones/:id/revoke
+
+Shut a phone out, for one that is lost or misused. For 24 hours it can still
+upload the taps it made before this. Revoking twice changes nothing.
+
+- **Role:** `OWNER`
+- **Input:** none
+- **Output:** the changed `OwnerPhone`
+- **Errors:** 404 `UNKNOWN_PHONE`
+
+`POST /api/owner/phones/kq0Zr3T1x8uWm5nB7cVd2A/revoke`

@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { and, eq, sql } from 'drizzle-orm';
 import type { PairDeviceResponse, SyncEventsResponse, TapEvent, TapType } from '../shared/api.js';
 import { createApp } from './app.js';
+import type { VerifyToken } from './auth.js';
 import type { Db } from './db/client.js';
 import { devices, drivers, ledgerEntries } from './db/schema.js';
 import { createTestDb, DEMO_USERS } from './db/testDb.js';
@@ -13,13 +14,16 @@ import { driverPayablePaisa } from './ledger.js';
 /** Fake logins: the bearer token is the demo user's name, e.g. "admin". */
 const LOGINS: Record<string, string> = DEMO_USERS;
 
+const verifyFakeLogin: VerifyToken = async (token) =>
+  token in LOGINS ? { id: LOGINS[token], email: `${token}@ektap.test` } : null;
+
 /** `ip` is the address Vercel's proxy would say the request came from. */
 type RequestOptions = RequestInit & { token?: string; ip?: string };
 export type Call = (path: string, options?: RequestOptions) => Promise<Response>;
 
 export async function startTestApi() {
   const db = await createTestDb();
-  const app = createApp(db, async (token) => LOGINS[token] ?? null);
+  const app = createApp(db, verifyFakeLogin);
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const { port } = server.address() as AddressInfo;
@@ -43,6 +47,17 @@ export async function startTestApi() {
 }
 
 export type TestApi = Awaited<ReturnType<typeof startTestApi>>;
+
+/**
+ * Make requests with one login and read the JSON that comes back. The paths are
+ * under /admin for "admin", and under /owner for anyone else unless given.
+ */
+export function as(call: Call, token: string, under = token === 'admin' ? '/admin' : '/owner') {
+  return async <T = unknown>(method: string, path: string, body?: unknown) => {
+    const res = await call(`${under}${path}`, { method, token, body: JSON.stringify(body) });
+    return { status: res.status, body: (await res.json()) as T };
+  };
+}
 
 async function jsonOf<T>(response: Response): Promise<T> {
   if (response.status !== 200) throw new Error(`${response.url} answered ${response.status}`);

@@ -12,7 +12,6 @@ export function badRequest(message: string): ApiProblem {
 /** Text with something in it. Control characters are refused: Postgres cannot store all of them. */
 export function requireText(value: unknown, what: string, maxLength: number): string {
   const text = typeof value === 'string' ? value.trim().replace(/ +/g, ' ') : '';
-  // eslint-disable-next-line no-control-regex
   if (text === '' || text.length > maxLength || /[\x00-\x1f\x7f]/.test(text)) {
     throw badRequest(`${what} must be text of 1 to ${maxLength} characters.`);
   }

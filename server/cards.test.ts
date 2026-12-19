@@ -1,11 +1,10 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { AdminCard, CardsResponse, PhoneCard, UnknownCardsResponse } from '../shared/api.js';
+import type { AdminCard, Page, PhoneCard, StateResponse, UnknownCard } from '../shared/api.js';
 import { runCardCommand } from './cardCommands.js';
-import { CARDS_PAGE_SIZE } from './config.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE } from './db/demoData.js';
 import { cards, ledgerTransactions, unknownCards } from './db/schema.js';
-import { pair, startTestApi, unbalancedTransactions } from './testApi.js';
+import { as, pair, startTestApi, unbalancedTransactions } from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const UID = '04A22B1C5D8001';
@@ -15,15 +14,7 @@ let api: TestApi;
 
 async function start() {
   api = await startTestApi();
-  const admin = async <T>(method: string, path: string, body?: unknown) => {
-    const res = await api.call(`/admin/cards${path}`, {
-      method,
-      token: 'admin',
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    return { status: res.status, body: (await res.json()) as T };
-  };
-  return { ...api, admin };
+  return { ...api, admin: as(api.call, 'admin', '/admin/cards') };
 }
 
 afterEach(async () => {
@@ -73,7 +64,7 @@ describe('registering a card', () => {
     const answers = await Promise.all([1, 2, 3].map(() => admin('POST', '', NEW_CARD)));
     expect(answers.map((answer) => answer.status).sort()).toEqual([201, 409, 409]);
     const again = await admin('POST', '', { ...NEW_CARD, uid: UID.toLowerCase() });
-    expect(again).toEqual({ status: 409, body: { error: 'CARD_ALREADY_REGISTERED' } });
+    expect(again).toMatchObject({ status: 409, body: { error: 'CARD_ALREADY_REGISTERED' } });
     expect((await admin<AdminCard>('GET', `/${UID}`)).body.balancePaisa).toBe(10_000);
   });
 
@@ -89,7 +80,7 @@ describe('registering a card', () => {
     ['BALANCE_CAP_EXCEEDED', { openingBalancePaisa: 200_001 }],
   ])('answers %s for %o and saves nothing', async (error, change) => {
     const { db, admin } = await start();
-    expect(await admin('POST', '', { ...NEW_CARD, ...change })).toEqual({
+    expect(await admin('POST', '', { ...NEW_CARD, ...change })).toMatchObject({
       status: 400,
       body: { error },
     });
@@ -125,32 +116,29 @@ describe('managing cards', () => {
   it('lists cards page by page', async () => {
     const { db, admin } = await start();
     await db.insert(cards).values(
-      Array.from({ length: CARDS_PAGE_SIZE }, (_, i) => ({
+      Array.from({ length: 60 }, (_, i) => ({
         id: `P${i}`,
         tagSerial: `08${i.toString(16).toUpperCase().padStart(6, '0')}`,
         tier: 'REGULAR' as const,
         tierExpiry: new Date(),
       })),
     );
-    const total = CARDS_PAGE_SIZE + DEMO_CARDS.length;
-    const first = (await admin<CardsResponse>('GET', '')).body;
-    const second = (await admin<CardsResponse>('GET', '?page=2')).body;
-    expect(first).toMatchObject({ page: 1, pageSize: CARDS_PAGE_SIZE, total });
-    expect(second).toMatchObject({ page: 2, total });
-    const uids = [...first.cards, ...second.cards].map((card) => card.uid);
-    expect(first.cards).toHaveLength(CARDS_PAGE_SIZE);
-    expect(new Set(uids).size).toBe(total);
+    const first = (await admin<Page<AdminCard>>('GET', '')).body;
+    const second = (await admin<Page<AdminCard>>('GET', `?cursor=${first.nextCursor}`)).body;
+    const uids = [...first.items, ...second.items].map((card) => card.uid);
+    expect(first.items).toHaveLength(50);
+    expect(second.nextCursor).toBeNull();
+    expect(new Set(uids).size).toBe(60 + DEMO_CARDS.length);
     expect(uids).toEqual([...uids].sort());
-    expect((await admin('GET', '?page=0')).body).toEqual({ error: 'INVALID_PAGE' });
+    expect((await admin('GET', '?limit=0')).status).toBe(400);
   });
 
   it('finds cards by any part of the id', async () => {
     const { admin } = await start();
     await admin('POST', '', NEW_CARD);
     const search = async (text: string) => {
-      const { body } = await admin<CardsResponse>('GET', `?search=${encodeURIComponent(text)}`);
-      expect(body.total).toBe(body.cards.length);
-      return body.cards.map((card) => card.uid);
+      const path = `?search=${encodeURIComponent(text)}`;
+      return (await admin<Page<AdminCard>>('GET', path)).body.items.map((card) => card.uid);
     };
     expect(await search('2b:1c')).toEqual([UID]);
     expect(await search('04DE')).toHaveLength(DEMO_CARDS.length);
@@ -163,8 +151,8 @@ describe('managing cards', () => {
     expect((await admin<AdminCard>('GET', `/${REGULAR.tagSerial.toLowerCase()}`)).body).toMatchObject(
       { uid: REGULAR.tagSerial, tier: 'REGULAR', balancePaisa: 20_000 },
     );
-    expect(await admin('GET', `/${UID}`)).toEqual({ status: 404, body: { error: 'UNKNOWN_CARD' } });
-    expect((await admin('GET', '/nonsense')).body).toEqual({ error: 'INVALID_CARD_ID' });
+    expect(await admin('GET', `/${UID}`)).toMatchObject({ status: 404, body: { error: 'UNKNOWN_CARD' } });
+    expect((await admin('GET', '/nonsense')).body).toMatchObject({ error: 'INVALID_CARD_ID' });
   });
 
   it('changes the tier', async () => {
@@ -174,7 +162,7 @@ describe('managing cards', () => {
     expect((await admin<AdminCard>('PATCH', path, { tier: 'SENIOR', tierExpiry })).body).toMatchObject(
       { tier: 'SENIOR', tierExpiry, balancePaisa: 20_000 },
     );
-    expect((await admin('PATCH', path, { tier: 'VIP' })).body).toEqual({ error: 'INVALID_TIER' });
+    expect((await admin('PATCH', path, { tier: 'VIP' })).body).toMatchObject({ error: 'INVALID_TIER' });
     expect((await admin('PATCH', `/${UID}/tier`, { tier: 'SENIOR' })).status).toBe(404);
   });
 
@@ -186,16 +174,14 @@ describe('managing cards', () => {
 
     const path = `/${REGULAR.tagSerial}`;
     for (const reason of [undefined, '  ', 'x'.repeat(201), 'a\0b']) {
-      expect((await admin('POST', `${path}/block`, { reason })).body).toEqual({
+      expect((await admin('POST', `${path}/block`, { reason })).body).toMatchObject({
         error: 'INVALID_REASON',
       });
     }
     expect((await admin<AdminCard>('POST', `${path}/block`, { reason: ' Lost ' })).body).toMatchObject(
       { status: 'BLOCKED', statusReason: 'Lost' },
     );
-    const state = (await (await call(`/sync/state?since=${since}`, { token })).json()) as {
-      cards: PhoneCard[];
-    };
+    const state = (await (await call(`/sync/state?since=${since}`, { token })).json()) as StateResponse;
     expect(state.cards).toMatchObject([{ uid: REGULAR.tagSerial, blocked: true }]);
 
     expect((await admin<AdminCard>('POST', `${path}/unblock`, { reason: 'Found' })).body).toMatchObject(
@@ -210,7 +196,7 @@ describe('unknown cards', () => {
     const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const ask = async (uid: string) => (await call(`/sync/card/${uid}`, { token })).status;
     const listed = async () =>
-      (await admin<UnknownCardsResponse>('GET', '/unknown')).body.cards.map((card) => [
+      (await admin<Page<UnknownCard>>('GET', '/unknown')).body.items.map((card) => [
         card.uid,
         card.timesSeen,
       ]);

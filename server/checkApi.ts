@@ -7,19 +7,28 @@ import { isDeepStrictEqual } from 'node:util';
 import { eq } from 'drizzle-orm';
 import type {
   AdminCard,
+  AdminFareTable,
+  AdminOperator,
+  ApiError,
   BusesResponse,
-  CardsResponse,
+  OwnerDriver,
+  OwnerPhone,
+  OwnerVehicle,
+  Page,
   PairDeviceResponse,
+  RouteDetail,
   SyncEventsResponse,
-  UnknownCardsResponse,
+  UnknownCard,
 } from '../shared/api.js';
 import { PAISA_PER_RUPEE } from '../shared/money.js';
 import { runCardCommand } from './cardCommands.js';
 import { SIGN_IN_MAX_WRONG_TRIES } from './config.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
-import { anomalies, devices, ledgerEntries, readerEvents } from './db/schema.js';
+import { anomalies, devices, fareTables, ledgerEntries, readerEvents } from './db/schema.js';
+import { DEMO_USERS } from './db/testDb.js';
 import { driverPayablePaisa, postTransaction } from './ledger.js';
 import {
+  as,
   balance,
   driverIdOf,
   earned,
@@ -269,38 +278,29 @@ await story('A phone is revoked while it still holds taps', async () => {
 
 await story('A new card is tapped, registered and managed', async () => {
   await pairBoth();
-  const admin = async <T>(method: string, path: string, body?: object) => {
-    const res = await call(`/admin/cards${path}`, {
-      method,
-      token: 'admin',
-      body: JSON.stringify(body),
-    });
-    return { status: res.status, body: (await res.json()) as T };
-  };
+  const admin = as(call, 'admin', '/admin/cards');
   const uid = '04A22B1C5D8001';
   const asked = await call(`/sync/card/${uid}`, { token: bus.token });
   check('The phone is told the card is unknown', asked.status, 404);
-  const unknown = await admin<UnknownCardsResponse>('GET', '/unknown');
-  check('The admin sees the card id', unknown.body.cards.map((card) => card.uid), [uid]);
+  const unknown = await admin<Page<UnknownCard>>('GET', '/unknown');
+  check('The admin sees the card id', unknown.body.items.map((card) => card.uid), [uid]);
   check('So does npm run card:unknown', (await runCardCommand(db, ['unknown'])).startsWith(uid), true);
 
   const newCard = { uid: '04:a2:2b:1c:5d:80:01', tier: 'STUDENT', openingBalancePaisa: 10_000 };
   const created = await admin<AdminCard>('POST', '', newCard);
   check('Registering it with colons and lowercase works', [created.status, created.body.uid], [201, uid]);
-  check('Registering it again is refused', await admin('POST', '', newCard), {
-    status: 409,
-    body: { error: 'CARD_ALREADY_REGISTERED' },
-  });
-  check('It is no longer unknown', (await admin('GET', '/unknown')).body, { cards: [] });
+  const again = await admin<ApiError>('POST', '', newCard);
+  check('Registering it again is refused', again.body.error, 'CARD_ALREADY_REGISTERED');
+  const nowUnknown = await admin<Page<UnknownCard>>('GET', '/unknown');
+  check('It is no longer unknown', nowUnknown.body.items, []);
   check('The phone sees its Rs 100', rupees(await balance(call, bus.token, uid)), 100);
 
-  const found = await admin<CardsResponse>('GET', '?search=2b1c');
-  check('Searching part of the id finds it', found.body.cards.map((card) => card.uid), [uid]);
+  const found = await admin<Page<AdminCard>>('GET', '?search=2b1c');
+  check('Searching part of the id finds it', found.body.items.map((card) => card.uid), [uid]);
   const senior = await admin<AdminCard>('PATCH', `/${uid}/tier`, { tier: 'SENIOR' });
   check('Its tier can be changed', senior.body.tier, 'SENIOR');
-  check('Blocking needs a reason', (await admin('POST', `/${uid}/block`, {})).body, {
-    error: 'INVALID_REASON',
-  });
+  const noReason = await admin<ApiError>('POST', `/${uid}/block`, {});
+  check('Blocking needs a reason', noReason.body.error, 'INVALID_REASON');
   const blocked = await admin<AdminCard>('POST', `/${uid}/block`, { reason: 'Lost' });
   check('It can be blocked', [blocked.body.status, blocked.body.statusReason], ['BLOCKED', 'Lost']);
   const unblocked = await admin<AdminCard>('POST', `/${uid}/unblock`, { reason: 'Found' });
@@ -309,6 +309,99 @@ await story('A new card is tapped, registered and managed', async () => {
   check('npm run card:add registers a card', added.startsWith('Registered 08112233: REGULAR'), true);
   const asOwner = await call('/admin/cards', { token: 'koshiOwner' });
   check('An owner login may not manage cards', asOwner.status, 403);
+});
+
+await story('An admin sets up a new operator and route, and its owner does the rest', async () => {
+  const admin = as(call, 'admin');
+  const owner = as(call, 'koshiOwner');
+  const stops = [
+    { name: 'Traffic Chowk', lat: 26.4525, lng: 87.2718 },
+    { name: 'Mahendra Chowk', lat: 26.4625, lng: 87.2718 },
+    { name: 'Rani', lat: 26.4725, lng: 87.2718, manualKmFromStart: 3 },
+  ];
+  const route = await admin<RouteDetail>('POST', '/routes', {
+    name: 'City',
+    fareRegion: 'KATHMANDU_VALLEY',
+    stops,
+  });
+  check('Stop distances are worked out, or taken as typed', route.body.stops.map((s) => s.kmFromStart), [
+    0, 1.112, 3,
+  ]);
+
+  const { id: operatorId } = (
+    await admin<AdminOperator>('POST', '/operators', { name: 'Morang Yatayat' })
+  ).body;
+  const profileId = DEMO_USERS.koshiOwner;
+  const owned = await admin<AdminOperator>('PUT', `/operators/${operatorId}/owner`, { profileId });
+  check('The operator gets an owner login', owned.body.ownerId, profileId);
+
+  const vehicle = await owner<OwnerVehicle>('POST', '/vehicles', {
+    operatorId,
+    plate: 'Ko 1 Kha 4567',
+    kind: 'BUS',
+    routeId: route.body.id,
+  });
+  const driver = await owner<OwnerDriver>('POST', '/drivers', { operatorId, name: 'Sita' });
+  check('The owner adds a vehicle and a driver', [vehicle.status, driver.status], [201, 201]);
+
+  const buses = async (code: string) =>
+    ((await (await call(`/auth/buses?code=${code}`)).json()) as BusesResponse).map((b) => b.plate);
+  check('The code does nothing before approval', await buses(driver.body.code), []);
+  await admin('POST', `/operators/${operatorId}/approve`);
+  check('Once approved it lists the new vehicle', await buses(driver.body.code), ['Ko 1 Kha 4567']);
+
+  const phone = await pair(call, vehicle.body.id, driver.body.code);
+  await call('/sync/state', { token: phone.token });
+  const listed = (await owner<Page<OwnerPhone>>('GET', '/phones')).body.items[0];
+  check('The owner sees the phone, its driver and its vehicle', [listed.driver.name, listed.vehicle.plate], [
+    'Sita',
+    'Ko 1 Kha 4567',
+  ]);
+  check('And when it last synced', listed.lastSyncAt !== null, true);
+
+  const other = as(call, 'tempoOwner');
+  const spying = await other<ApiError>('POST', `/phones/${phone.deviceId}/revoke`);
+  check('Another owner is told the phone does not exist', spying.status, 404);
+  await owner('POST', `/phones/${phone.deviceId}/revoke`);
+  const revoked = await call('/sync/state', { token: phone.token });
+  check('Its own owner can revoke it', revoked.status, 403);
+  const renewed = await owner<OwnerDriver>('POST', `/drivers/${driver.body.id}/new-code`);
+  check('A new code replaces the old one', await buses(driver.body.code), []);
+  check('And works', await buses(renewed.body.code), ['Ko 1 Kha 4567']);
+  await owner('POST', `/vehicles/${vehicle.body.id}/retire`);
+  check('A retired vehicle is not offered for new shifts', await buses(renewed.body.code), []);
+});
+
+await story('An admin raises the fares', async () => {
+  await pairBoth();
+  const admin = as(call, 'admin');
+  const uid = STUDENT.tagSerial;
+  const fares = { slabs: [{ upToKm: 5, farePaisa: 3000 }], aboveTopSlabPaisa: 6000 };
+  const region = 'KATHMANDU_VALLEY';
+  const past = { ...fares, region, effectiveFrom: yesterday(8).toISOString() };
+  check('New fares may not start in the past', (await admin('POST', '/fare-tables', past)).status, 400);
+  const soon = { ...past, effectiveFrom: new Date(Date.now() + 60_000).toISOString() };
+  const added = await admin<AdminFareTable>('POST', '/fare-tables', soon);
+  check('They may start in a minute', added.status, 201);
+
+  // Instead of waiting, move the start to yesterday at noon.
+  await db
+    .update(fareTables)
+    .set({ effectiveFrom: yesterday(12) })
+    .where(eq(fareTables.id, added.body.id));
+  const edit = await admin<ApiError>('PUT', `/fare-tables/${added.body.id}`, fares);
+  check('Fares that have started cannot be edited', edit.body.error, 'FARE_TABLE_IN_USE');
+  const { results } = await sync(call, bus.token, [
+    tapAt(yesterday(11), 'ON', uid, 0),
+    tapAt(yesterday(11, 30), 'OFF', uid, 4),
+    tapAt(yesterday(13), 'ON', uid, 0),
+    tapAt(yesterday(13, 30), 'OFF', uid, 4),
+  ]);
+  check('A student ride before noon costs the old Rs 13', results[1].serverFare, 1300);
+  check('One after noon costs the new Rs 17', results[3].serverFare, 1700);
+
+  const demote = await admin<ApiError>('PATCH', `/profiles/${DEMO_USERS.admin}`, { role: 'OWNER' });
+  check('The last admin cannot be removed', demote.body.error, 'LAST_ADMIN');
 });
 
 await close();

@@ -9,6 +9,11 @@ import type { FareSlab } from './fares.js';
 import type { Role } from './roles.js';
 
 export type ErrorCode =
+  // Any route
+  | 'BAD_REQUEST'
+  | 'NOT_FOUND'
+  | 'TOO_LARGE'
+  | 'SERVER_ERROR'
   // Logins
   | 'NOT_SIGNED_IN'
   | 'WRONG_ROLE'
@@ -17,27 +22,50 @@ export type ErrorCode =
   | 'DEVICE_REVOKED'
   | 'UNKNOWN_CODE_OR_BUS'
   | 'TOO_MANY_TRIES'
-  | 'BAD_REQUEST'
   // Profiles
   | 'UNKNOWN_ROLE'
   | 'NO_SUCH_PROFILE'
+  | 'LAST_ADMIN'
+  // Operators, routes and fares
+  | 'UNKNOWN_OPERATOR'
+  | 'NOT_AN_OWNER'
+  | 'UNKNOWN_ROUTE'
+  | 'UNKNOWN_FARE_TABLE'
+  | 'FARE_TABLE_IN_USE'
+  | 'FARE_DATE_TAKEN'
+  // Vehicles, drivers and phones
+  | 'UNKNOWN_VEHICLE'
+  | 'VEHICLE_RETIRED'
+  | 'PLATE_TAKEN'
+  | 'UNKNOWN_DRIVER'
+  | 'DRIVER_DISABLED'
+  | 'UNKNOWN_PHONE'
   // Cards
-  | 'UNKNOWN_CARD'
-  | CardErrorCode;
-
-export type CardErrorCode =
   | 'INVALID_CARD_ID'
   | 'INVALID_TIER'
   | 'INVALID_TIER_EXPIRY'
   | 'INVALID_AMOUNT'
   | 'BALANCE_CAP_EXCEEDED'
   | 'INVALID_REASON'
-  | 'INVALID_PAGE'
   | 'CARD_ALREADY_REGISTERED'
   | 'UNKNOWN_CARD';
 
 /** The body of every refusal. */
-export type ApiError = { error: ErrorCode };
+export type ApiError = {
+  error: ErrorCode;
+  /** What went wrong, in words that can be shown to a person. */
+  message: string;
+};
+
+/**
+ * One page of a list. Lists take ?limit= (1 to 100, 50 when left out) and
+ * ?cursor=, the nextCursor of the page before.
+ */
+export type Page<T> = {
+  items: T[];
+  /** Null on the last page. */
+  nextCursor: string | null;
+};
 
 // ---- Anyone ----
 
@@ -133,9 +161,95 @@ export type CloseForgottenTripsResponse = { closed: number };
 
 /** PATCH /api/admin/profiles/:id */
 export type ChangeRoleRequest = { role: Role };
-export type ProfileResponse = { id: string; role: Role };
 
-/** GET and every change of /api/admin/cards/:uid */
+/** GET /api/admin/profiles?search=, in pages, and each change of one */
+export type Person = {
+  id: string;
+  /** Null for someone who has not signed in since emails were first saved. */
+  email: string | null;
+  role: Role;
+  createdAt: string;
+};
+
+export type OperatorStatus = 'PENDING' | 'APPROVED';
+
+/** GET /api/admin/operators, in pages, and every change of one */
+export type AdminOperator = {
+  id: string;
+  name: string;
+  /** Drivers of a PENDING operator cannot start a shift. */
+  status: OperatorStatus;
+  ownerId: string | null;
+  ownerEmail: string | null;
+  /** The owner's share of each fare. The driver gets the rest. */
+  ownerPercent: number;
+};
+
+/** POST /api/admin/operators. ownerPercent is 70 when left out. */
+export type CreateOperatorRequest = { name: string; ownerPercent?: number };
+
+/** PATCH /api/admin/operators/:id. Give one or both. */
+export type EditOperatorRequest = { name?: string; ownerPercent?: number };
+
+/** PUT /api/admin/operators/:id/owner */
+export type AssignOwnerRequest = { profileId: string };
+
+/** GET /api/admin/routes, in pages */
+export type AdminRoute = { id: string; name: string; fareRegion: string };
+
+export type RouteStopInput = {
+  name: string;
+  nameNe?: string | null;
+  lat: number;
+  lng: number;
+  /** Left out or null: worked out from the positions. */
+  manualKmFromStart?: number | null;
+};
+
+export type RouteStop = {
+  seq: number;
+  name: string;
+  nameNe: string | null;
+  lat: number;
+  lng: number;
+  /** The manual value when there is one, else the one worked out. */
+  kmFromStart: number;
+  manualKmFromStart: number | null;
+};
+
+/** GET /api/admin/routes/:id, and every change of a route */
+export type RouteDetail = AdminRoute & { stops: RouteStop[] };
+
+/** POST /api/admin/routes */
+export type CreateRouteRequest = { name: string; fareRegion: string; stops?: RouteStopInput[] };
+
+/** PATCH /api/admin/routes/:id. Give one or both. */
+export type EditRouteRequest = { name?: string; fareRegion?: string };
+
+/** PUT /api/admin/routes/:id/stops. The whole list, in order. */
+export type ReplaceStopsRequest = { stops: RouteStopInput[] };
+
+/** GET /api/admin/fare-tables, in pages, and every change of one */
+export type AdminFareTable = {
+  id: string;
+  region: string;
+  effectiveFrom: string;
+  /** Once true, the table can never be changed. */
+  started: boolean;
+  slabs: readonly FareSlab[];
+  aboveTopSlabPaisa: number;
+};
+
+/** PUT /api/admin/fare-tables/:id */
+export type EditFareTableRequest = { slabs: FareSlab[]; aboveTopSlabPaisa: number };
+
+/** POST /api/admin/fare-tables */
+export type CreateFareTableRequest = EditFareTableRequest & {
+  region: string;
+  effectiveFrom: string;
+};
+
+/** GET /api/admin/cards?search=, in pages, and each view or change of one */
 export type AdminCard = {
   uid: string;
   tier: Tier;
@@ -147,9 +261,6 @@ export type AdminCard = {
   statusReason: string | null;
   updatedAt: string;
 };
-
-/** GET /api/admin/cards?search=&page= */
-export type CardsResponse = { cards: AdminCard[]; page: number; pageSize: number; total: number };
 
 /** POST /api/admin/cards */
 export type RegisterCardRequest = {
@@ -172,7 +283,72 @@ export type ChangeTierRequest = {
 /** POST /api/admin/cards/:uid/block and /unblock */
 export type ChangeCardStatusRequest = { reason: string };
 
-/** GET /api/admin/cards/unknown */
-export type UnknownCardsResponse = {
-  cards: { uid: string; timesSeen: number; firstSeenAt: string; lastSeenAt: string }[];
+/** GET /api/admin/cards/unknown, in pages */
+export type UnknownCard = {
+  uid: string;
+  timesSeen: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+};
+
+// ---- Owner ----
+
+/** GET /api/owner/operators, in pages */
+export type OwnerOperator = {
+  id: string;
+  name: string;
+  status: OperatorStatus;
+  ownerPercent: number;
+};
+
+/** GET /api/owner/routes, in pages */
+export type OwnerRoute = { id: string; name: string };
+
+export type VehicleKind = 'TEMPO' | 'BUS';
+
+/** GET /api/owner/vehicles, in pages, and every change of one */
+export type OwnerVehicle = {
+  id: string;
+  operatorId: string;
+  plate: string;
+  kind: VehicleKind;
+  routeId: string;
+  routeName: string;
+  status: 'ACTIVE' | 'RETIRED';
+};
+
+/** POST /api/owner/vehicles */
+export type AddVehicleRequest = {
+  operatorId: string;
+  plate: string;
+  kind: VehicleKind;
+  routeId: string;
+};
+
+/** PATCH /api/owner/vehicles/:id. Give one or both. */
+export type EditVehicleRequest = { plate?: string; routeId?: string };
+
+/** GET /api/owner/drivers, in pages, and every change of one */
+export type OwnerDriver = {
+  id: string;
+  operatorId: string;
+  name: string;
+  /** What the driver types into the app at the start of each shift. */
+  code: string;
+  status: 'ACTIVE' | 'DISABLED';
+};
+
+/** POST /api/owner/drivers */
+export type AddDriverRequest = { operatorId: string; name: string };
+
+/** GET /api/owner/phones, in pages, and the answer when one is revoked */
+export type OwnerPhone = {
+  id: string;
+  driver: { id: string; name: string };
+  vehicle: { id: string; plate: string };
+  status: 'ACTIVE' | 'REVOKED';
+  pairedAt: string;
+  /** Null until the first sync. */
+  lastSyncAt: string | null;
+  revokedAt: string | null;
 };

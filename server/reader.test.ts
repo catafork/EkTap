@@ -508,7 +508,7 @@ describe('wrong codes', () => {
     const body = JSON.stringify({ code: DEMO_PAIRING_CODE, busId: 'DEMO-BUS-1', conductorName: 'Ram' });
     const refused = await call('/auth/device', { method: 'POST', body, ip: IP });
     expect(refused.status).toBe(429);
-    expect(await refused.json()).toEqual({ error: 'TOO_MANY_TRIES' });
+    expect(await refused.json()).toMatchObject({ error: 'TOO_MANY_TRIES' });
     expect(await listed(call, DEMO_PAIRING_CODE, '203.0.113.8')).toBe(200);
 
     await db.update(signInTries).set({ windowStartedAt: new Date(Date.now() - 16 * 60_000) });
@@ -556,7 +556,7 @@ describe('a revoked phone', () => {
     const { call, token } = await startRevoked();
     const res = await call(`/sync/card/${REGULAR.tagSerial}`, { token });
     expect(res.status).toBe(409);
-    expect(await res.json()).toEqual({ error: 'DEVICE_REVOKED' });
+    expect(await res.json()).toMatchObject({ error: 'DEVICE_REVOKED' });
   });
 
   it('is shut out of everything after 24 hours', async () => {

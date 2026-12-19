@@ -159,8 +159,8 @@ describe('maxGroupFarePaisa', () => {
 
 describe('findFareTable', () => {
   it('answers null for a date or region with no fares', () => {
-    expect(findFareTable('KATHMANDU_VALLEY', Date.UTC(2020, 0, 1) / 1000)).toBeNull();
-    expect(findFareTable('POKHARA', Date.UTC(2026, 0, 1) / 1000)).toBeNull();
+    expect(findFareTable('KATHMANDU_VALLEY', Date.UTC(2020, 0, 1) / 1000, FARE_TABLES)).toBeNull();
+    expect(findFareTable('POKHARA', Date.UTC(2026, 0, 1) / 1000, FARE_TABLES)).toBeNull();
   });
 });
 
@@ -173,7 +173,7 @@ describe('fareTableFor', () => {
   };
 
   it('finds the seeded table', () => {
-    expect(fareTableFor('KATHMANDU_VALLEY', Date.UTC(2026, 5, 1) / 1000)).toBe(table);
+    expect(fareTableFor('KATHMANDU_VALLEY', Date.UTC(2026, 5, 1) / 1000, FARE_TABLES)).toBe(table);
     expect(FARE_TABLES).toContain(table);
   });
 
@@ -185,12 +185,12 @@ describe('fareTableFor', () => {
   });
 
   it('throws when no table is in force yet', () => {
-    expect(() => fareTableFor('KATHMANDU_VALLEY', Date.UTC(2020, 0, 1) / 1000)).toThrow(
+    expect(() => fareTableFor('KATHMANDU_VALLEY', Date.UTC(2020, 0, 1) / 1000, FARE_TABLES)).toThrow(
       /no fare table/,
     );
   });
 
   it('throws for an unknown region', () => {
-    expect(() => fareTableFor('POKHARA', Date.UTC(2026, 0, 1) / 1000)).toThrow(/POKHARA/);
+    expect(() => fareTableFor('POKHARA', Date.UTC(2026, 0, 1) / 1000, FARE_TABLES)).toThrow(/POKHARA/);
   });
 });

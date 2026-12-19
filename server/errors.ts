@@ -66,6 +66,10 @@ function asProblem(error: unknown): ApiProblem {
     return new ApiProblem('BAD_REQUEST', 'The request could not be read. Is the body valid JSON?');
   }
   console.error(error);
+  // Codes starting 22 mean Postgres was given a value it cannot hold.
+  if (String(causeOf(error).code).startsWith('22')) {
+    return new ApiProblem('BAD_REQUEST', 'The request has a value in it that cannot be used.');
+  }
   return new ApiProblem('SERVER_ERROR', 'Something broke on the server. Try again.');
 }
 
