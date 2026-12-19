@@ -39,6 +39,13 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     private val _signIn = MutableStateFlow(FormUi())
     val signIn: StateFlow<FormUi> = _signIn.asStateFlow()
 
+    private val _googleEnabled = MutableStateFlow(false)
+    val googleEnabled: StateFlow<Boolean> = _googleEnabled.asStateFlow()
+
+    /** A URL to open in the browser (Google sign-in). */
+    private val _openUrl = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    val openUrl: SharedFlow<String> = _openUrl
+
     private val _linkCard = MutableStateFlow(FormUi())
     val linkCard: StateFlow<FormUi> = _linkCard.asStateFlow()
 
@@ -57,6 +64,7 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     val messages: SharedFlow<String> = _messages
 
     init {
+        viewModelScope.launch { _googleEnabled.value = runCatching { repo.googleEnabled() }.getOrDefault(false) }
         viewModelScope.launch {
             repo.session.distinctUntilChangedBy { it?.email }.collect { session ->
                 _ui.value = WalletUi(ready = true, email = session?.email)
@@ -94,6 +102,42 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             _signIn.value = FormUi(error = message(e))
         }
+    }
+
+    /** True from opening Google sign-in until the app hears back. */
+    private var awaitingGoogle = false
+
+    fun startGoogle() = viewModelScope.launch {
+        _signIn.value = FormUi(busy = true)
+        awaitingGoogle = true
+        try {
+            _openUrl.emit(repo.startGoogle())
+        } catch (e: Exception) {
+            _signIn.value = FormUi(error = message(e))
+        }
+    }
+
+    /** The browser came back from Google sign-in with a code, or an error. */
+    fun finishGoogle(code: String?, error: String?) = viewModelScope.launch {
+        awaitingGoogle = false
+        if (code == null) {
+            _signIn.value = FormUi(error = if (error == "access_denied") null else "Google sign-in didn't finish. Try again.")
+            return@launch
+        }
+        _signIn.value = FormUi(busy = true)
+        try {
+            repo.finishGoogle(code)
+            _signIn.value = FormUi()
+        } catch (e: Exception) {
+            _signIn.value = FormUi(error = message(e))
+        }
+    }
+
+    /** Back in the app without finishing Google sign-in: stop the spinner. */
+    fun googleAbandoned() {
+        if (!awaitingGoogle) return
+        awaitingGoogle = false
+        _signIn.value = FormUi()
     }
 
     fun signOut() = viewModelScope.launch { repo.signOut() }
@@ -177,6 +221,7 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
             "weak_password" -> "Use a password with at least 6 characters."
             "validation_failed", "email_address_invalid" -> "Check your email address."
             "over_email_send_rate_limit", "over_request_rate_limit" -> "Too many tries. Wait a minute and try again."
+            "flow_state_not_found", "flow_state_expired", "bad_code_verifier" -> "Google sign-in took too long. Try again."
             else -> "Couldn't sign in. Try again."
         }
         is HttpException -> when (repo.errorCode(e)) {

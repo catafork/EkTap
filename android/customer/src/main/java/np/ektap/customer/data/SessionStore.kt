@@ -14,6 +14,7 @@ private val Context.sessionDataStore by preferencesDataStore("session")
 /** The signed-in passenger's Supabase tokens, kept across app restarts. */
 class SessionStore(private val context: Context, private val json: Json) {
     private val key = stringPreferencesKey("session")
+    private val verifierKey = stringPreferencesKey("googleVerifier")
 
     val session: Flow<Session?> = context.sessionDataStore.data.map { prefs ->
         prefs[key]?.let { runCatching { json.decodeFromString<Session>(it) }.getOrNull() }
@@ -23,6 +24,20 @@ class SessionStore(private val context: Context, private val json: Json) {
 
     suspend fun save(session: Session) {
         context.sessionDataStore.edit { it[key] = json.encodeToString(Session.serializer(), session) }
+    }
+
+    /** Kept on disk: Android may close the app while Google sign-in is open in the browser. */
+    suspend fun saveVerifier(verifier: String) {
+        context.sessionDataStore.edit { it[verifierKey] = verifier }
+    }
+
+    suspend fun takeVerifier(): String? {
+        var verifier: String? = null
+        context.sessionDataStore.edit {
+            verifier = it[verifierKey]
+            it.remove(verifierKey)
+        }
+        return verifier
     }
 
     suspend fun clear() {

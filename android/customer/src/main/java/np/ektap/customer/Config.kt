@@ -4,6 +4,9 @@ object Config {
     /** The hosted EkTap server. */
     const val API_URL = "https://ektap-two.vercel.app/api/"
 
+    /** Where Google sign-in returns to the app. Supabase must list it under Redirect URLs. */
+    const val GOOGLE_REDIRECT = "np.ektap.customer://auth-callback"
+
     /** Supabase signs passengers in, as on the website. */
     const val SUPABASE_URL = "https://nvucvsbamtgeqsjnnczd.supabase.co"
 

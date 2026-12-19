@@ -44,6 +44,20 @@ class WalletRepository(context: Context) {
         return true
     }
 
+    suspend fun googleEnabled(): Boolean = auth.googleEnabled()
+
+    /** The URL to open in the browser for Google sign-in. */
+    suspend fun startGoogle(): String {
+        val pkce = Pkce.create()
+        store.saveVerifier(pkce.verifier)
+        return auth.googleUrl(pkce.challenge)
+    }
+
+    suspend fun finishGoogle(code: String) {
+        val verifier = store.takeVerifier() ?: throw AuthException("flow_state_not_found")
+        store.save(auth.exchangeCode(code, verifier))
+    }
+
     suspend fun signOut() = store.clear()
 
     suspend fun wallet(): Wallet = signedIn { api.wallet(it) }

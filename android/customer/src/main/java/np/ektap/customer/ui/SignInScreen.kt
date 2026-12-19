@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -27,7 +29,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -56,6 +60,7 @@ import np.ektap.customer.ui.theme.CardGradient
 @Composable
 fun SignInScreen(vm: WalletViewModel) {
     val form by vm.signIn.collectAsStateWithLifecycle()
+    val googleEnabled by vm.googleEnabled.collectAsStateWithLifecycle()
     var createAccount by rememberSaveable { mutableStateOf(false) }
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -92,12 +97,34 @@ fun SignInScreen(vm: WalletViewModel) {
             }
             Spacer(Modifier.height(8.dp))
             Text(
-                "Top up your bus card and see every ride.",
+                if (createAccount) "It takes a few seconds. Then tap your card to add money." else "Top up your bus card and see every ride.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
             )
             Spacer(Modifier.height(32.dp))
+
+            if (googleEnabled) {
+                OutlinedButton(
+                    onClick = { vm.startGoogle() },
+                    enabled = !form.busy,
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                ) {
+                    Image(painterResource(R.drawable.ic_google), contentDescription = null, Modifier.size(20.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text("Continue with Google", style = MaterialTheme.typography.titleMedium)
+                }
+                Row(Modifier.padding(vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HorizontalDivider(Modifier.weight(1f))
+                    Text(
+                        "or with email",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    )
+                    HorizontalDivider(Modifier.weight(1f))
+                }
+            }
 
             OutlinedTextField(
                 value = email,
