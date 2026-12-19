@@ -1,7 +1,7 @@
-# kotlinx.serialization: keep generated serializers for API DTOs.
+# kotlinx.serialization: keep generated serializers for @Serializable classes.
 -keepattributes *Annotation*, InnerClasses, Signature, Exceptions
--keep,includedescriptorclasses class np.ektap.conductor.data.net.**$$serializer { *; }
--keepclassmembers class np.ektap.conductor.data.net.** {
+-keep,includedescriptorclasses class np.ektap.conductor.**$$serializer { *; }
+-keepclassmembers @kotlinx.serialization.Serializable class np.ektap.conductor.** {
     *** Companion;
     kotlinx.serialization.KSerializer serializer(...);
 }

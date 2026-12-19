@@ -61,6 +61,65 @@ Turn on **Demo drive** in the overflow menu. The bus then "drives" along the rou
 0.2 km a second, so a 5 km ride takes about 25 seconds. Tap a card to board, wait, and tap it
 again to pay.
 
+## Releases
+
+Push a tag such as `v1.0.1` and GitHub Actions
+(`.github/workflows/android-release.yml`) runs the tests, builds a signed and minified APK, and
+publishes it to GitHub Releases. A tag with a suffix, such as `v1.1.0-beta1`, is published as a
+pre-release. The version name comes from the tag. The version code is
+`major*10000 + minor*100 + patch`, so `v1.0.1` gives 10001.
+
+```bash
+git tag v1.0.1
+```
+```bash
+git push origin v1.0.1
+```
+
+### One-time setup: the signing key
+
+Every release must be signed with the same key, or phones refuse to install the update. **Back up
+the keystore and its password somewhere safe.** If you lose it, you can never update the
+installed app again.
+
+1. Create the key. Run this from `android/`; keytool asks you to choose a password:
+
+   ```bash
+   keytool -genkeypair -keystore ektap-release.jks -alias ektap -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=EkTap"
+   ```
+
+2. Add the four repository secrets that the workflow reads. Each `gh secret set` command
+   prompts you for the value:
+
+   ```bash
+   base64 -i ektap-release.jks | gh secret set EKTAP_KEYSTORE_BASE64
+   ```
+   ```bash
+   gh secret set EKTAP_KEYSTORE_PASSWORD
+   ```
+   ```bash
+   gh secret set EKTAP_KEY_ALIAS --body ektap
+   ```
+   ```bash
+   gh secret set EKTAP_KEY_PASSWORD
+   ```
+
+   In PowerShell, set the first one with
+   `[Convert]::ToBase64String([IO.File]::ReadAllBytes("ektap-release.jks")) | gh secret set EKTAP_KEYSTORE_BASE64`.
+   With keytool's default PKCS12 keystore, the key password is the same as the keystore password.
+
+3. To build a signed release on your own machine, copy `.env.example` to `.env` and fill it in.
+   Both `.env` and `*.jks` are git-ignored. Then run:
+
+   ```bash
+   ./gradlew :app:assembleRelease -PektapVersion=1.0.1
+   ```
+
+   Without a key, `assembleRelease` still builds, but the APK is unsigned and cannot be installed.
+
+A release-signed app cannot install over a debug build, and the `v1.0.0` pre-release is a debug
+build. Uninstall it before installing the first signed release.
+
 ## How it works
 
 | Piece | Where |
