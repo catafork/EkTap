@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Demo only. Android cannot express IP ranges here, so cleartext is permitted at the platform
+  level and EkTapApi's interceptor refuses plain http:// to anything except localhost, 127.0.0.1
+  and private LAN addresses (10/8, 172.16/12, 192.168/16). Production servers must use https.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
