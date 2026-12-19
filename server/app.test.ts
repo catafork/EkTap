@@ -57,11 +57,11 @@ describe('login', () => {
 });
 
 describe('roles', () => {
-  // 200 or 404 means the role check let the request through. 404: nothing is mounted there yet.
+  // 200 means the role check let the request through.
   it.each([
     ['passenger', { wallet: 200, owner: 403, admin: 403 }],
     ['owner', { wallet: 403, owner: 200, admin: 403 }],
-    ['admin', { wallet: 403, owner: 403, admin: 404 }],
+    ['admin', { wallet: 403, owner: 403, admin: 200 }],
   ])('%s reaches only their own area', async (token, expected) => {
     for (const [area, status] of Object.entries(expected)) {
       expect((await request(`/api/${area}`, token)).status, area).toBe(status);
