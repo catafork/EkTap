@@ -74,12 +74,13 @@ export function Login() {
               className={field}
             />
           </label>
-          <div className="flex flex-wrap justify-end gap-3 pt-2">
-            <button type="submit" value="create" disabled={busy} className={outlinedButton}>
-              Create account
-            </button>
+          <div className="flex flex-row-reverse flex-wrap justify-start gap-3 pt-2">
+            {/* Sign in comes first so Enter signs in; row-reverse still shows it on the right. */}
             <button type="submit" value="sign-in" disabled={busy} className={filledButton}>
               Sign in
+            </button>
+            <button type="submit" value="create" disabled={busy} className={outlinedButton}>
+              Create account
             </button>
           </div>
         </form>
