@@ -8,7 +8,6 @@
 
 import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import type { Column, SQL } from 'drizzle-orm';
-import { randomInt } from 'node:crypto';
 import { Router } from 'express';
 import type { Response } from 'express';
 import type {
@@ -38,21 +37,11 @@ import {
   vehicles,
 } from './db/schema.js';
 import { ApiProblem, causeOf } from './errors.js';
-import { hasId, newShortId } from './ids.js';
+import { hasId, newCode, newShortId } from './ids.js';
 import { badRequest, readDays, requireOneOf, requireText } from './input.js';
 import type { Unchecked } from './input.js';
 import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
 import { getBriefing, getSummary, selectTrips, tripRecord } from './reports.js';
-
-/** No 0, O, 1, I or L, which are easy to mix up when a code is read out. */
-const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-const CODE_LENGTH = 8;
-
-function newDriverCode(): string {
-  return Array.from({ length: CODE_LENGTH }, () => CODE_LETTERS[randomInt(CODE_LETTERS.length)]).join(
-    '',
-  );
-}
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -227,7 +216,7 @@ export function ownerRouter(db: Db): Router {
     const operatorId = await requireOwnOperator(res, input.operatorId);
     const [created] = await db
       .insert(drivers)
-      .values({ operatorId, name, code: newDriverCode() })
+      .values({ operatorId, name, code: newCode() })
       .returning();
     res.status(201).json(created);
   });
@@ -243,7 +232,7 @@ export function ownerRouter(db: Db): Router {
     if (status === 'DISABLED') {
       throw new ApiProblem('DRIVER_DISABLED', 'This driver is disabled, so a code would not work.');
     }
-    await db.update(drivers).set({ code: newDriverCode() }).where(eq(drivers.id, id));
+    await db.update(drivers).set({ code: newCode() }).where(eq(drivers.id, id));
     res.json(await getDriver(res, id));
   });
 

@@ -57,6 +57,13 @@
       "when": 1797687046017,
       "tag": "0007_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797689374119,
+      "tag": "0008_wallet",
+      "breakpoints": true
     }
   ]
 }

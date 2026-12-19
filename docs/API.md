@@ -25,7 +25,7 @@ import type { AdminCard, Page } from '../../shared/api';
 
 A website user has one role: `PASSENGER`, `OWNER` or `ADMIN`.
 `/api/wallet/*` is for passengers, `/api/owner/*` for owners and
-`/api/admin/*` for admins. There are no wallet routes yet.
+`/api/admin/*` for admins.
 
 ## Errors
 
@@ -63,7 +63,7 @@ Every `/api/sync` route can answer:
 
 ## Lists
 
-Every list under `/api/admin` and `/api/owner` comes in pages (`Page<T>`), except
+Every list under `/api/admin`, `/api/owner` and `/api/wallet` comes in pages (`Page<T>`), except
 the trips in `GET /api/admin/clearing`:
 
 - `?limit=` is how many to send: 1 to 100, or 50 when left out.
@@ -366,6 +366,7 @@ replace the old one. Trips that are still open are not sent.
   "nextAfter": "1042",
   "totals": {
     "cardMoneyPaisa": 41700,
+    "heldTopUpsPaisa": 0,
     "operators": [{ "id": "KOSHI-FLEET", "name": "Koshi Fleet", "owedPaisa": 910 }],
     "drivers": [
       {
@@ -461,6 +462,7 @@ Registered cards in id order.
       "balancePaisa": 10000,
       "status": "ACTIVE",
       "statusReason": null,
+      "linked": true,
       "updatedAt": "2026-12-19T10:00:00.000Z"
     }
   ],
@@ -499,6 +501,7 @@ entry are saved together or not at all.
   "balancePaisa": 10000,
   "status": "ACTIVE",
   "statusReason": null,
+  "linked": false,
   "updatedAt": "2026-12-19T10:00:00.000Z"
 }
 ```
@@ -574,6 +577,117 @@ Make a blocked card work again. Input, output and errors are the same as for
 
 ```json
 { "reason": "Found again" }
+```
+
+### POST /api/admin/cards/:uid/claim-code
+
+Make the code a passenger needs to link this card to their login. It works once,
+for 24 hours, and stops after 5 wrong tries. A new one replaces it.
+
+- **Role:** `ADMIN`
+- **Input:** none
+- **Output:** 201 with a `ClaimCodeResponse`. The code is shown this once: the
+  server keeps only its hash.
+- **Errors:** 404 `UNKNOWN_CARD`, 409 `CARD_HAS_HOLDER` (unlink it first)
+
+```json
+{ "uid": "04A22B1C5D8001", "code": "K7PM2XQD", "expiresAt": "2026-12-20T10:00:00.000Z" }
+```
+
+### POST /api/admin/cards/:uid/unlink
+
+Take a card away from its holder, so that someone else can link it. The balance
+stays on the card. The next holder sees none of the earlier trips.
+
+- **Role:** `ADMIN`
+- **Input:** none
+- **Output:** the changed `AdminCard`
+- **Errors:** 404 `UNKNOWN_CARD`
+
+`POST /api/admin/cards/04A22B1C5D8001/unlink`
+
+### POST /api/admin/cards/:uid/cash-top-up
+
+Put money on a card that was paid in cash, and get a receipt number for it.
+
+- **Role:** `ADMIN`
+- **Input:** `CashTopUpRequest`. Whole rupees, from Rs 10. Make a new
+  `requestId` (a UUID) when the form opens: sent twice, by a double click or a
+  bad connection, it adds the money once and gives the same receipt.
+- **Output:** 201 with an `AdminTopUp`
+- **Errors:** 404 `UNKNOWN_CARD`, 409 `CARD_BLOCKED`, 400 `BALANCE_CAP_EXCEEDED`
+
+```json
+{ "amountPaisa": 50000, "requestId": "6a1c7c1e-4b0e-4a53-9a39-9a1c5f2f7b10" }
+```
+
+```json
+{
+  "id": "6a1c7c1e-4b0e-4a53-9a39-9a1c5f2f7b10",
+  "cardUid": "04A22B1C5D8001",
+  "amountPaisa": 50000,
+  "provider": "CASH",
+  "status": "PAID",
+  "held": false,
+  "providerReference": null,
+  "receiptNumber": "EK-000042",
+  "createdAt": "2026-12-19T10:00:00.000Z",
+  "paidAt": "2026-12-19T10:00:00.000Z",
+  "createdByEmail": "admin@ektap.test",
+  "review": null
+}
+```
+
+## Admin: top-ups
+
+### GET /api/admin/topups
+
+Every top-up, the newest first.
+
+- **Role:** `ADMIN`
+- **Input:** `?review=true` for only those a person should look at, `?limit=`,
+  `?cursor=`
+- **Output:** `Page<AdminTopUp>`, each as above
+- **Errors:** none of its own
+
+| `review` | What happened | What to do |
+| --- | --- | --- |
+| `OVER_LIMIT` | Paid, but the card had no room. EkTap holds the money. | Release it once the card has room |
+| `AMOUNT_DIFFERS` | The provider reports another amount. Nothing was added. | Compare with the provider's own records |
+| `UNCLEAR` | The provider reports something unusual, like a partial refund. Nothing was added. | The same |
+
+`GET /api/admin/topups?review=true`
+
+```json
+{ "items": [], "nextCursor": null }
+```
+
+### POST /api/admin/topups/:id/release
+
+Put the money of an `OVER_LIMIT` top-up on its card.
+
+- **Role:** `ADMIN`
+- **Input:** none
+- **Output:** the changed `AdminTopUp`
+- **Errors:** 404 `UNKNOWN_TOP_UP`, 409 `TOP_UP_NOT_HELD`, 409 `CARD_BLOCKED`, 400
+  `BALANCE_CAP_EXCEEDED` (still no room)
+
+`POST /api/admin/topups/6a1c7c1e-4b0e-4a53-9a39-9a1c5f2f7b10/release`
+
+### POST /api/admin/topups/check-pending
+
+Ask the providers about pending top-ups, for passengers who paid and closed the
+browser. Up to 20 at a time, those not asked about for longest first. Nothing
+calls it on a schedule yet.
+
+- **Role:** `ADMIN`
+- **Input:** none
+- **Output:** `CheckPendingResponse`
+- **Errors:** none of its own. `notAnswered` counts those the provider could not be
+  reached about.
+
+```json
+{ "checked": 3, "paid": 1, "failed": 1, "notAnswered": 0 }
 ```
 
 ## Admin: operators
@@ -921,6 +1035,240 @@ tier. If the real tap out is uploaded later, the charge is corrected.
 ```json
 { "closed": 3 }
 ```
+
+---
+
+## Passenger
+
+A passenger reaches only cards linked to their login. Anyone else's card or
+top-up answers 404, exactly as if it did not exist.
+
+### GET /api/wallet/cards
+
+The passenger's cards.
+
+Show `balanceUpdatedAt` next to the balance, and say that recent rides may be
+missing: a bus without internet uploads its rides later, and only then are they
+taken off.
+
+- **Role:** `PASSENGER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<WalletCard>`
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "uid": "04A22B1C5D8001",
+      "tier": "STUDENT",
+      "tierExpiry": "2027-12-19T10:00:00.000Z",
+      "status": "ACTIVE",
+      "balancePaisa": 13200,
+      "balanceUpdatedAt": "2026-12-19T09:58:12.000Z",
+      "pendingTopUpsPaisa": 0
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### POST /api/wallet/cards
+
+Link a card, with its id and the code an admin gave.
+
+- **Role:** `PASSENGER`
+- **Input:** `LinkCardRequest`
+- **Output:** 201 with a `WalletCard`
+- **Errors:** 404 `UNKNOWN_CARD_OR_CODE` for anything wrong, without saying what.
+  429 `TOO_MANY_TRIES` after 10 wrong tries in 15 minutes.
+
+```json
+{ "cardUid": "04:A2:2B:1C:5D:80:01", "code": "K7PM2XQD" }
+```
+
+### POST /api/wallet/cards/:uid/unlink
+
+Let go of a card. The balance stays on it. Linking it again needs a new code.
+
+- **Role:** `PASSENGER`
+- **Input:** none
+- **Output:** the card's id
+- **Errors:** 404 `UNKNOWN_CARD`, 400 `INVALID_CARD_ID`
+
+```json
+{ "uid": "04A22B1C5D8001" }
+```
+
+### POST /api/wallet/cards/:uid/report-lost
+
+Block a lost card. Phones refuse it after their next sync. The balance is kept.
+Only an admin can unblock it.
+
+- **Role:** `PASSENGER`
+- **Input:** none
+- **Output:** the changed `WalletCard`
+- **Errors:** 404 `UNKNOWN_CARD`, 400 `INVALID_CARD_ID`
+
+`POST /api/wallet/cards/04A22B1C5D8001/report-lost`
+
+### GET /api/wallet/trips
+
+Rides on the passenger's cards, the latest to begin first. The money is `null`
+while a ride is open.
+
+- **Role:** `PASSENGER`
+- **Input:** `?cardUid=` for one card, `?limit=`, `?cursor=`
+- **Output:** `Page<WalletTrip>`
+- **Errors:** 404 `UNKNOWN_CARD`, 400 `INVALID_CARD_ID`
+
+```json
+{
+  "items": [
+    {
+      "id": "Zk3v9TqLw0aXe7RbYc1NhQ",
+      "cardUid": "04A22B1C5D8001",
+      "status": "CLOSED",
+      "startedAt": "2026-12-19T03:15:00.000Z",
+      "endedAt": "2026-12-19T03:40:00.000Z",
+      "route": { "id": "DEMO-R1", "name": "Demo route 1" },
+      "plate": "DEMO Kha 2001",
+      "distanceMetres": 7000,
+      "fullFarePaisa": 3300,
+      "discountPaisa": 1500,
+      "farePaisa": 1800
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### GET /api/wallet/topups
+
+Top-ups the passenger started, and any other on a card they hold, the newest
+first.
+
+- **Role:** `PASSENGER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<TopUp>`
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "0d9f6c0a-9c1e-4f0e-8a59-0c7f6c1f3a21",
+      "cardUid": "04A22B1C5D8001",
+      "amountPaisa": 50000,
+      "provider": "ESEWA",
+      "status": "PAID",
+      "held": false,
+      "providerReference": "0007G36",
+      "receiptNumber": null,
+      "createdAt": "2026-12-19T10:00:00.000Z",
+      "paidAt": "2026-12-19T10:02:11.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+| `status` | Meaning |
+| --- | --- |
+| `PENDING` | Started, and not paid as far as we know. Offer a "check again" button. |
+| `PAID` | Confirmed by the provider. The money is on the card, or held if `held` is true. |
+| `FAILED` | Cancelled, or never paid. It still becomes `PAID` if the provider confirms it late. |
+
+### POST /api/wallet/topups
+
+Start a top-up. Nothing is added yet.
+
+1. Call this, and submit `checkout` from the browser as a form: `method` and `url`
+   as given, and each of `fields` as a hidden input.
+2. The passenger pays on the provider's page and is sent back to
+   `/wallet?topup=<id>`, whether they paid or not.
+3. That page calls `GET /api/wallet/topups/:id` to see how it went. Never take the
+   redirect itself as proof.
+
+- **Role:** `PASSENGER`
+- **Input:** `StartTopUpRequest`. Whole rupees, from Rs 10. `provider` is `ESEWA`
+  or `MOCK`. `MOCK` pays at once without money, and only works on a server
+  started with `DEMO_MODE=true`.
+- **Output:** 201 with a `StartTopUpResponse`
+- **Errors:** 404 `UNKNOWN_CARD`, 409 `CARD_BLOCKED`, 400 `BALANCE_CAP_EXCEEDED` (a
+  card holds up to Rs 2,000, and pending top-ups count), 400
+  `PROVIDER_NOT_AVAILABLE`, 400 `INVALID_CARD_ID`
+
+```json
+{ "cardUid": "04A22B1C5D8001", "amountPaisa": 50000, "provider": "ESEWA" }
+```
+
+```json
+{
+  "topUp": {
+    "id": "0d9f6c0a-9c1e-4f0e-8a59-0c7f6c1f3a21",
+    "cardUid": "04A22B1C5D8001",
+    "amountPaisa": 50000,
+    "provider": "ESEWA",
+    "status": "PENDING",
+    "held": false,
+    "providerReference": null,
+    "receiptNumber": null,
+    "createdAt": "2026-12-19T10:00:00.000Z",
+    "paidAt": null
+  },
+  "checkout": {
+    "url": "https://rc-epay.esewa.com.np/api/epay/main/v2/form",
+    "method": "POST",
+    "fields": {
+      "total_amount": "500",
+      "transaction_uuid": "0d9f6c0a-9c1e-4f0e-8a59-0c7f6c1f3a21",
+      "product_code": "EPAYTEST",
+      "signature": "..."
+    }
+  }
+}
+```
+
+`fields` has more in it than shown here. Send all of them, unchanged.
+
+eSewa is its **sandbox**: pay with the test login on
+<https://developer.esewa.com.np/pages/Test-credentials>. No real money moves.
+
+### GET /api/wallet/topups/:id
+
+One top-up.
+
+- **Role:** `PASSENGER`
+- **Output:** `TopUp`
+- **Errors:** 404 `UNKNOWN_TOP_UP`
+
+`GET /api/wallet/topups/0d9f6c0a-9c1e-4f0e-8a59-0c7f6c1f3a21`
+
+### POST /api/wallet/topups/:id/check
+
+Ask the provider again, for someone who paid and closed the browser before
+coming back. A payment the provider does not know is given up on after 30
+minutes.
+
+- **Role:** `PASSENGER`
+- **Input:** none
+- **Output:** the `TopUp` as it is now
+- **Errors:** 404 `UNKNOWN_TOP_UP`, 502 `PROVIDER_UNREACHABLE`, 400
+  `PROVIDER_NOT_AVAILABLE`
+
+`POST /api/wallet/topups/0d9f6c0a-9c1e-4f0e-8a59-0c7f6c1f3a21/check`
+
+### GET /api/payments/:provider/return/:id
+
+Where a provider sends the browser after paying. **Not for the frontend to call.**
+It needs no login, because it believes nothing it is told: it checks the
+provider's signature, then asks the provider itself, and only then adds the
+money. A forged return (`BAD_SIGNATURE` in the server's log) changes nothing.
+
+- **Role:** none
+- **Output:** 303 to `/wallet?topup=<id>`
+- **Errors:** 404 `UNKNOWN_TOP_UP`, 400 `PROVIDER_NOT_AVAILABLE`
 
 ---
 

@@ -8,6 +8,7 @@ const ROUTE_FILES = [
   ['server/cardRoutes.ts', '/api/admin/cards'],
   ['server/admin.ts', '/api/admin'],
   ['server/owner.ts', '/api/owner'],
+  ['server/wallet.ts', '/api/wallet'],
 ];
 
 const ROUTE = /\b(?:app|router)\.(get|post|put|patch|delete)\('([^']+)'/g;

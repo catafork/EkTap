@@ -28,6 +28,22 @@ export const REVOKED_UPLOAD_MS = 24 * 60 * 60_000;
 /** A card registered without a tier expiry keeps its tier for one year. */
 export const DEFAULT_TIER_VALID_MS = 365 * 24 * 60 * 60_000;
 
+/** A code for linking a card to a login. */
+export const CLAIM_CODE_VALID_MS = 24 * 60 * 60_000;
+export const CLAIM_MAX_WRONG_TRIES = 5;
+
+/** Rs 10. */
+export const TOP_UP_MIN_PAISA = 1000;
+
+/** A payment the provider has never heard of is given up on after this long. eSewa's sessions last 5 minutes. */
+export const PAYMENT_WINDOW_MS = 30 * 60_000;
+
+/** How long to wait for a payment provider to answer. */
+export const PROVIDER_TIMEOUT_MS = 10_000;
+
+/** Pending top-ups asked about in one go, so that the request ends in time. */
+export const PENDING_CHECKED_AT_ONCE = 20;
+
 export const STATUS_REASON_MAX_LENGTH = 200;
 
 /** Rows in one page of any list. */

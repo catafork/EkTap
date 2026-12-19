@@ -2,7 +2,7 @@
  * Double-entry ledger. postTransaction is the only code that writes entries.
  *
  * Amounts are signed paisa and every transaction sums to zero:
- *   top-up  EXTERNAL_CASH -100,  CARD_FLOAT +100
+ *   top-up  EXTERNAL_CASH -100,  CARD_FLOAT +100 (or HELD_TOP_UPS, when the card is full)
  *   fare    CARD_FLOAT -100,     OPERATOR_PAYABLE +70,  DRIVER_PAYABLE +30
  *   payout  OPERATOR_PAYABLE -70, PAYOUTS +70
  *
@@ -20,7 +20,9 @@ export type LedgerAccount =
   | { account: 'DRIVER_PAYABLE'; driverId: string }
   /** Only to reverse an entry from before drivers had their own table. */
   | { account: 'DRIVER_PAYABLE'; deviceId: string }
-  | { account: 'PAYOUTS' };
+  | { account: 'PAYOUTS' }
+  /** Paid top-ups that did not fit on their card, until an admin releases them. */
+  | { account: 'HELD_TOP_UPS' };
 
 export type LedgerEntry = LedgerAccount & { amountPaisa: number };
 

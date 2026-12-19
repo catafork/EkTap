@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { DEMO_PAIRING_CODE } from './db/demoData.js';
 import { cards, devices, ledgerEntries, ledgerTransactions, topups } from './db/schema.js';
-import { createTestDb } from './db/testDb.js';
+import { createTestDb, DEMO_USERS } from './db/testDb.js';
 import { driverPayablePaisa, postTransaction, reverseTransaction } from './ledger.js';
 import type { LedgerEntry, LedgerPosting } from './ledger.js';
 import { driverIdOf, unbalancedTransactions } from './testApi.js';
@@ -115,7 +115,12 @@ describe('postTransaction', () => {
   it('rolls back with the caller, along with the caller’s own writes', async () => {
     await expect(
       db.transaction(async (tx) => {
-        await tx.insert(topups).values({ cardId: 'C1', sequence: 1, amountPaisa: 50_000 });
+        await tx.insert(topups).values({
+          cardId: 'C1',
+          createdBy: DEMO_USERS.passenger,
+          provider: 'ESEWA',
+          amountPaisa: 50_000,
+        });
         await postTransaction(tx, topUp('topup:rolled-back'));
         throw new Error('caller failed');
       }),

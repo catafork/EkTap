@@ -19,6 +19,7 @@ let server: Server;
 beforeAll(async () => {
   const app = createApp(await createTestDb(), async (token) =>
     token in TOKENS ? { id: TOKENS[token], email: null } : null,
+    {},
   );
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => resolve());

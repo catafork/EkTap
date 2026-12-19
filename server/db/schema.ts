@@ -67,6 +67,11 @@ export const readerEventStatusEnum = pgEnum('reader_event_status', [
   'UNKNOWN_CARD',
   'NO_OPEN_TRIP',
 ]);
+/** CASH is taken by an admin. The others are in server/payments.ts. */
+export const onlineProviders = ['ESEWA', 'MOCK'] as const;
+export const topupProviderEnum = pgEnum('topup_provider', ['CASH', ...onlineProviders]);
+export const topupStatusEnum = pgEnum('topup_status', ['PENDING', 'PAID', 'FAILED']);
+export const topupReviewEnum = pgEnum('topup_review', ['OVER_LIMIT', 'AMOUNT_DIFFERS', 'UNCLEAR']);
 export const payoutStatusEnum = pgEnum('payout_status', ['PENDING', 'PAID']);
 export const ledgerKindEnum = pgEnum('ledger_kind', ['TOP_UP', 'FARE', 'PAYOUT', 'REVERSAL']);
 export const ledgerAccountEnum = pgEnum('ledger_account', [
@@ -75,6 +80,7 @@ export const ledgerAccountEnum = pgEnum('ledger_account', [
   'OPERATOR_PAYABLE',
   'DRIVER_PAYABLE',
   'PAYOUTS',
+  'HELD_TOP_UPS',
 ]);
 
 export const profiles = pgTable('profiles', {
@@ -109,7 +115,10 @@ export const drivers = pgTable('drivers', {
   status: driverStatusEnum('status').notNull().default('ACTIVE'),
 }).enableRLS();
 
-/** Wrong sign-in codes by IP address. Here because Vercel functions share no memory. */
+/**
+ * Wrong codes: a driver's sign-in code by IP address, and a card's claim code by
+ * person, as "claim:<user id>". Here because Vercel functions share no memory.
+ */
 export const signInTries = pgTable('sign_in_tries', {
   ip: text('ip').primaryKey(),
   tries: integer('tries').notNull().default(1),
@@ -222,6 +231,8 @@ export const cards = pgTable(
     tierExpiry: time('tier_expiry').notNull(),
     /** Null for a card nobody has linked to a login. */
     holderId: uuid('holder_id').references(() => profiles.id),
+    /** When the last holder let go of it. The next one sees nothing from before this. */
+    unlinkedAt: time('unlinked_at'),
     status: cardStatusEnum('status').notNull().default('ACTIVE'),
     /** Why the card was last blocked or unblocked. */
     statusReason: text('status_reason'),
@@ -234,8 +245,22 @@ export const cards = pgTable(
      */
     updatedAt: time('updated_at').notNull().defaultNow(),
   },
-  (table) => [index('cards_updated_at').on(table.updatedAt)],
+  (table) => [
+    index('cards_updated_at').on(table.updatedAt),
+    index('cards_holder').on(table.holderId),
+  ],
 ).enableRLS();
+
+/** The code a passenger needs to link a card. Deleted when it is used. */
+export const cardClaims = pgTable('card_claims', {
+  cardId: varchar('card_id', { length: CARD_ID_MAX_LENGTH })
+    .primaryKey()
+    .references(() => cards.id),
+  /** SHA-256. Only the admin who made the code ever sees it. */
+  codeHash: text('code_hash').notNull(),
+  tries: integer('tries').notNull().default(0),
+  expiresAt: time('expires_at').notNull(),
+}).enableRLS();
 
 /** Cards a phone asked about that nobody has registered, so an admin can register them. */
 export const unknownCards = pgTable(
@@ -392,6 +417,9 @@ export const readerEvents = pgTable(
   ],
 ).enableRLS();
 
+export const topupReceiptNumber = pgSequence('topup_receipt_number');
+
+/** Money put on a card, or on its way there. Written only by server/topups.ts. */
 export const topups = pgTable(
   'topups',
   {
@@ -399,16 +427,36 @@ export const topups = pgTable(
     cardId: varchar('card_id', { length: CARD_ID_MAX_LENGTH })
       .notNull()
       .references(() => cards.id),
-    /** Matches lastTopUpSequence on the card once it is applied. */
-    sequence: integer('sequence').notNull(),
+    /** The passenger who is paying, or the admin who took the cash. */
+    createdBy: uuid('created_by')
+      .notNull()
+      .references(() => profiles.id),
+    provider: topupProviderEnum('provider').notNull(),
+    /** FAILED is not final: a payment that is confirmed later still becomes PAID. */
+    status: topupStatusEnum('status').notNull().default('PENDING'),
     amountPaisa: paisa('amount_paisa').notNull(),
+    /** What the provider calls the payment. Null until it has been paid. */
+    providerReference: text('provider_reference'),
+    /** For cash. */
+    receiptNumber: integer('receipt_number').unique(),
+    /**
+     * Why an admin should look at it. OVER_LIMIT: paid, but the money is held in
+     * HELD_TOP_UPS as the card had no room for it. The other two add no money.
+     */
+    review: topupReviewEnum('review'),
     createdAt: time('created_at').notNull().defaultNow(),
-    /** Null until the top-up has been written to the card. */
+    paidAt: time('paid_at'),
+    lastCheckedAt: time('last_checked_at'),
+    /** For signed cards, later: matches lastTopUpSequence on the card once it is applied. */
+    sequence: integer('sequence'),
     appliedAt: time('applied_at'),
   },
   (table) => [
     unique('topups_card_sequence').on(table.cardId, table.sequence),
     check('topups_amount', sql`${table.amountPaisa} > 0`),
+    check('topups_paid_at', sql`(${table.paidAt} is not null) = (${table.status} = 'PAID')`),
+    index('topups_created_by').on(table.createdBy),
+    index('topups_pending').on(table.lastCheckedAt).where(sql`${table.status} = 'PENDING'`),
   ],
 ).enableRLS();
 

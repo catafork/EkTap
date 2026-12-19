@@ -3,15 +3,18 @@
  * as conductor phones over HTTP, and says in plain words what worked.
  */
 
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { eq } from 'drizzle-orm';
 import type {
   AdminCard,
   AdminFareTable,
   AdminOperator,
+  AdminTopUp,
   ApiError,
   BriefingResponse,
   BusesResponse,
+  ClaimCodeResponse,
   ClearingResponse,
   OwnerDriver,
   OwnerPhone,
@@ -20,9 +23,12 @@ import type {
   Page,
   PairDeviceResponse,
   RouteDetail,
+  StartTopUpResponse,
   SyncEventsResponse,
+  TopUp,
   TripDetail,
   UnknownCard,
+  WalletCard,
 } from '../shared/api.js';
 import { PAISA_PER_RUPEE } from '../shared/money.js';
 import { addDays, nepalDay } from '../shared/nepalTime.js';
@@ -32,6 +38,7 @@ import { SIGN_IN_MAX_WRONG_TRIES } from './config.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
 import { anomalies, devices, fareTables, ledgerEntries, readerEvents } from './db/schema.js';
 import { DEMO_USERS } from './db/testDb.js';
+import { encode, startFakeEsewa } from './fakeEsewa.js';
 import { driverPayablePaisa, postTransaction } from './ledger.js';
 import {
   as,
@@ -49,7 +56,8 @@ const TEMPO_OPERATOR = 'BRT-TEMPO';
 const BUS_OPERATOR = 'KOSHI-FLEET';
 const [REGULAR, STUDENT] = DEMO_CARDS;
 
-const { db, call, close } = await startTestApi();
+const esewa = await startFakeEsewa();
+const { db, call, close } = await startTestApi({ ESEWA: esewa.provider });
 let failures = 0;
 
 function check(what: string, actual: unknown, expected: unknown): void {
@@ -466,6 +474,66 @@ await story('The dashboards show the same money as the ledger', async () => {
   console.log(`        ${text}`);
 });
 
+await story('A passenger links a card and tops it up with eSewa', async () => {
+  await pairBoth();
+  const admin = as(call, 'admin');
+  const wallet = as(call, 'passenger', '/wallet');
+  const uid = '05C0FFEE112233';
+  await admin('POST', '/cards', { uid, tier: 'REGULAR', openingBalancePaisa: 5000 });
+  const { code } = (await admin<ClaimCodeResponse>('POST', `/cards/${uid}/claim-code`)).body;
+  const link = (tried: string) => wallet<ApiError>('POST', '/cards', { cardUid: uid, code: tried });
+  check('A wrong code is refused', (await link('WRONG234')).body.error, 'UNKNOWN_CARD_OR_CODE');
+  check('The right code links the card', (await link(code)).status, 201);
+  check('The code works only once', (await link(code)).status, 404);
+
+  const myCard = async () => (await wallet<Page<WalletCard>>('GET', '/cards')).body.items[0];
+  const begin = (amountPaisa: number, provider = 'ESEWA') =>
+    wallet<StartTopUpResponse>('POST', '/topups', { cardUid: uid, amountPaisa, provider });
+  const comeBack = (id: string, data: string) =>
+    call(`/payments/esewa/return/${id}?data=${encodeURIComponent(data)}`, { redirect: 'manual' });
+  const statusOf = async (id: string) => (await wallet<TopUp>('GET', `/topups/${id}`)).body.status;
+
+  const first = (await begin(100_000)).body;
+  check('A started top-up adds nothing yet', rupees((await myCard()).balancePaisa), 50);
+  check('It counts for the Rs 2,000 limit', (await begin(100_000)).status, 400);
+  const data = esewa.pay(first.checkout);
+  const real = JSON.parse(Buffer.from(data, 'base64').toString());
+  await comeBack(first.topUp.id, encode({ ...real, total_amount: '2,000.0' }));
+  check('A return with a changed amount does nothing', await statusOf(first.topUp.id), 'PENDING');
+  await Promise.all(Array.from({ length: 5 }, () => comeBack(first.topUp.id, data)));
+  check('The real one, five times at once, pays it', await statusOf(first.topUp.id), 'PAID');
+  check('And adds the Rs 1,000 once', rupees((await myCard()).balancePaisa), 1050);
+  check('The phone sees the new balance', rupees(await balance(call, bus.token, uid)), 1050);
+
+  const second = (await begin(20_000)).body;
+  esewa.pay(second.checkout);
+  await wallet('POST', `/topups/${second.topUp.id}/check`);
+  check('A payment is found even if the browser never came back', await statusOf(second.topUp.id), 'PAID');
+  check('Pretend payments are refused on a real server', (await begin(1000, 'MOCK')).status, 400);
+
+  const cash = { amountPaisa: 10_000, requestId: randomUUID() };
+  const receipt = () => admin<AdminTopUp>('POST', `/cards/${uid}/cash-top-up`, cash);
+  const [one, two] = [await receipt(), await receipt()];
+  check('A cash top-up sent twice gives one receipt', one.body.receiptNumber, two.body.receiptNumber);
+  check('The card has Rs 1,350', rupees((await myCard()).balancePaisa), 1350);
+
+  // The demo data has one passenger, so make the tempo's owner another for a moment.
+  const role = (name: string) => admin('PATCH', `/profiles/${DEMO_USERS.tempoOwner}`, { role: name });
+  await role('PASSENGER');
+  const stranger = as(call, 'tempoOwner', '/wallet');
+  const tries = [
+    await stranger('POST', `/cards/${uid}/unlink`),
+    await stranger('POST', `/cards/${uid}/report-lost`),
+    await stranger('GET', `/topups/${first.topUp.id}`),
+    await stranger('POST', '/topups', { cardUid: uid, amountPaisa: 1000, provider: 'ESEWA' }),
+  ];
+  await role('OWNER');
+  check('Another passenger cannot reach the card', tries.map((t) => t.status), [404, 404, 404, 404]);
+  await wallet('POST', `/cards/${uid}/report-lost`);
+  check('Reporting it lost blocks it', (await myCard()).status, 'BLOCKED');
+});
+
 await close();
+await esewa.close();
 console.log(failures === 0 ? '\nAll checks passed.' : `\n${failures} checks failed.`);
 process.exitCode = failures === 0 ? 0 : 1;

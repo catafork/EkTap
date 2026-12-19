@@ -26,9 +26,14 @@ import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './
 import type { PageQuery } from './paging.js';
 
 /** Cards with their balances, all added up in the same query. */
-export function selectCards(db: Db, where: SQL | undefined) {
+export function selectCards<Extra extends Record<string, SQL> = Record<never, SQL>>(
+  db: Db,
+  where: SQL | undefined,
+  extra = {} as Extra,
+) {
   return db
     .select({
+      ...extra,
       card: cards,
       balancePaisa: sql<string>`coalesce(sum(${ledgerEntries.amountPaisa}), 0)`.mapWith(Number),
     })
@@ -52,11 +57,16 @@ function adminCard({ card, balancePaisa }: CardRow): AdminCard {
     balancePaisa,
     status: card.status,
     statusReason: card.statusReason,
+    linked: card.holderId !== null,
     updatedAt: card.updatedAt.toISOString(),
   };
 }
 
-function requireCardId(value: unknown): string {
+export function unknownCard(uid: string): ApiProblem {
+  return new ApiProblem('UNKNOWN_CARD', `Card ${uid} is not registered.`);
+}
+
+export function requireCardId(value: unknown): string {
   const uid = typeof value === 'string' ? normaliseCardId(value) : '';
   if (!isCardId(uid)) {
     throw new ApiProblem(
@@ -125,7 +135,7 @@ export async function registerCard(
 export async function getCard(db: Db, cardId: string): Promise<AdminCard> {
   const uid = requireCardId(cardId);
   const [row] = await selectCards(db, eq(cards.tagSerial, uid));
-  if (row === undefined) throw new ApiProblem('UNKNOWN_CARD', `Card ${uid} is not registered.`);
+  if (row === undefined) throw unknownCard(uid);
   return adminCard(row);
 }
 

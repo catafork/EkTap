@@ -10,6 +10,7 @@ import type { Db } from './db/client.js';
 import { devices, drivers, ledgerEntries } from './db/schema.js';
 import { createTestDb, DEMO_USERS } from './db/testDb.js';
 import { driverPayablePaisa } from './ledger.js';
+import type { PaymentProviders } from './payments.js';
 
 /** Fake logins: the bearer token is the demo user's name, e.g. "admin". */
 const LOGINS: Record<string, string> = DEMO_USERS;
@@ -21,9 +22,9 @@ const verifyFakeLogin: VerifyToken = async (token) =>
 type RequestOptions = RequestInit & { token?: string; ip?: string };
 export type Call = (path: string, options?: RequestOptions) => Promise<Response>;
 
-export async function startTestApi() {
+export async function startTestApi(providers: PaymentProviders = {}) {
   const db = await createTestDb();
-  const app = createApp(db, verifyFakeLogin);
+  const app = createApp(db, verifyFakeLogin, providers);
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const { port } = server.address() as AddressInfo;

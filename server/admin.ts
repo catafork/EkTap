@@ -8,8 +8,10 @@ import type {
   AdminFareTable,
   AdminOperator,
   AdminRoute,
+  AdminTopUp,
   AssignOwnerRequest,
   ChangeRoleRequest,
+  CheckPendingResponse,
   ClearingResponse,
   CreateFareTableRequest,
   CreateOperatorRequest,
@@ -53,7 +55,9 @@ import {
 } from './input.js';
 import type { Unchecked } from './input.js';
 import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
+import type { PaymentProviders } from './payments.js';
 import { getClearing, getTripDetail, readAfter } from './reports.js';
+import { checkPendingTopUps, listAllTopUps, releaseTopUp } from './topups.js';
 
 // ---- Operators ----
 
@@ -226,7 +230,7 @@ function adminFareTable(row: typeof fareTables.$inferSelect): AdminFareTable {
   };
 }
 
-export function adminRouter(db: Db): Router {
+export function adminRouter(db: Db, providers: PaymentProviders): Router {
   const router = Router();
 
   router.get('/clearing', async (req, res: Response<ClearingResponse>) => {
@@ -236,6 +240,18 @@ export function adminRouter(db: Db): Router {
 
   router.get('/trips/:id', async (req, res: Response<TripDetail>) => {
     res.json(await getTripDetail(db, req.params.id));
+  });
+
+  router.get('/topups', async (req, res: Response<Page<AdminTopUp>>) => {
+    res.json(await listAllTopUps(db, req.query));
+  });
+
+  router.post('/topups/check-pending', async (_req, res: Response<CheckPendingResponse>) => {
+    res.json(await checkPendingTopUps(db, providers));
+  });
+
+  router.post('/topups/:id/release', async (req, res: Response<AdminTopUp>) => {
+    res.json(await releaseTopUp(db, req.params.id));
   });
 
   router.get('/operators', async (req, res: Response<Page<AdminOperator>>) => {

@@ -43,6 +43,7 @@ describe('registering a card', () => {
         balancePaisa: 10_000,
         status: 'ACTIVE',
         statusReason: null,
+        linked: false,
         updatedAt: expect.any(String),
       },
     });

@@ -48,6 +48,15 @@ export type ErrorCode =
   | 'INVALID_AMOUNT'
   | 'BALANCE_CAP_EXCEEDED'
   | 'INVALID_REASON'
+  | 'CARD_HAS_HOLDER'
+  | 'CARD_BLOCKED'
+  | 'UNKNOWN_CARD_OR_CODE'
+  // Top-ups
+  | 'UNKNOWN_TOP_UP'
+  | 'TOP_UP_NOT_HELD'
+  | 'BAD_SIGNATURE'
+  | 'PROVIDER_NOT_AVAILABLE'
+  | 'PROVIDER_UNREACHABLE'
   | 'CARD_ALREADY_REGISTERED'
   | 'UNKNOWN_CARD';
 
@@ -194,6 +203,8 @@ export type ClearingResponse = {
   /** Everything up to now, whatever `after` was. */
   totals: {
     cardMoneyPaisa: number;
+    /** Top-ups that were paid but did not fit on their card. See GET /api/admin/topups?review=true. */
+    heldTopUpsPaisa: number;
     operators: { id: string; name: string; owedPaisa: number }[];
     drivers: { id: string; name: string; operatorId: string; owedPaisa: number }[];
   };
@@ -338,6 +349,8 @@ export type AdminCard = {
   status: 'ACTIVE' | 'BLOCKED';
   /** Why the card was last blocked or unblocked. Null when it never was. */
   statusReason: string | null;
+  /** Whether someone holds it. */
+  linked: boolean;
   updatedAt: string;
 };
 
@@ -369,6 +382,110 @@ export type UnknownCard = {
   firstSeenAt: string;
   lastSeenAt: string;
 };
+
+/** POST /api/admin/cards/:uid/claim-code */
+export type ClaimCodeResponse = {
+  uid: string;
+  /** Shown this once. Give it to the passenger. */
+  code: string;
+  expiresAt: string;
+};
+
+/** POST /api/admin/cards/:uid/cash-top-up */
+export type CashTopUpRequest = {
+  amountPaisa: number;
+  /** A new UUID for each top-up. Sending the same one again adds nothing and gives the same receipt. */
+  requestId: string;
+};
+
+/** GET /api/admin/topups?review=, in pages, and the answer to a cash top-up or a release */
+export type AdminTopUp = TopUp & {
+  /** The passenger who paid, or the admin who took the cash. */
+  createdByEmail: string | null;
+  /**
+   * Why someone should look at it. OVER_LIMIT: paid, and held until it is
+   * released. AMOUNT_DIFFERS: the provider reports another amount. UNCLEAR: the
+   * provider reports something unusual. Nothing was added for the last two.
+   */
+  review: 'OVER_LIMIT' | 'AMOUNT_DIFFERS' | 'UNCLEAR' | null;
+};
+
+/** POST /api/admin/topups/check-pending */
+export type CheckPendingResponse = {
+  checked: number;
+  paid: number;
+  failed: number;
+  /** The provider could not be reached about these. */
+  notAnswered: number;
+};
+
+// ---- Passenger ----
+
+/** GET /api/wallet/cards, in pages, and each change of one */
+export type WalletCard = {
+  uid: string;
+  tier: Tier;
+  /** After this the card is charged as REGULAR. */
+  tierExpiry: string;
+  status: 'ACTIVE' | 'BLOCKED';
+  balancePaisa: number;
+  /**
+   * When money last came or went. Show it with the balance: a ride on a bus that
+   * is offline is taken off later, when the bus syncs. Null for a card that never
+   * had any.
+   */
+  balanceUpdatedAt: string | null;
+  /** Top-ups started and not paid yet. Not in the balance, but they count for the limit. */
+  pendingTopUpsPaisa: number;
+};
+
+/** POST /api/wallet/cards */
+export type LinkCardRequest = { cardUid: string; code: string };
+
+/** GET /api/wallet/trips?cardUid=, in pages */
+export type WalletTrip = {
+  id: string;
+  cardUid: string;
+  status: TripRecord['status'];
+  startedAt: string;
+  endedAt: string | null;
+  route: { id: string; name: string };
+  plate: string;
+  distanceMetres: number | null;
+  /** The money is null while the trip is open. */
+  fullFarePaisa: number | null;
+  discountPaisa: number | null;
+  farePaisa: number | null;
+};
+
+/** MOCK works only on a server started with DEMO_MODE=true. */
+export type OnlineProvider = 'ESEWA' | 'MOCK';
+
+/** GET /api/wallet/topups, in pages, and one of them */
+export type TopUp = {
+  id: string;
+  cardUid: string;
+  amountPaisa: number;
+  provider: 'CASH' | OnlineProvider;
+  /** FAILED can still become PAID, when the provider confirms the payment late. */
+  status: 'PENDING' | 'PAID' | 'FAILED';
+  /** Paid, but the card was full. EkTap has the money and an admin will put it on the card. */
+  held: boolean;
+  /** What the provider calls the payment. */
+  providerReference: string | null;
+  /** For cash, like EK-000042. */
+  receiptNumber: string | null;
+  createdAt: string;
+  paidAt: string | null;
+};
+
+/** POST /api/wallet/topups */
+export type StartTopUpRequest = { cardUid: string; amountPaisa: number; provider: OnlineProvider };
+
+/** Submit this as an HTML form from the browser, to leave for the provider's page. */
+export type Checkout = { url: string; method: 'GET' | 'POST'; fields: Record<string, string> };
+
+export type StartTopUpResponse = { topUp: TopUp; checkout: Checkout };
 
 // ---- Owner ----
 

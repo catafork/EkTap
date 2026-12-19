@@ -74,6 +74,7 @@ export function selectTrips(db: Db, ids: SQLWrapper | string[]) {
       plate: vehicles.plate,
       driverName: drivers.name,
       routeName: routes.name,
+      cardUid: cards.tagSerial,
       fare: paisa('money.fare'),
       owner: paisa('money.owner'),
       driver: paisa('money.driver'),
@@ -83,6 +84,7 @@ export function selectTrips(db: Db, ids: SQLWrapper | string[]) {
     .innerJoin(vehicles, eq(vehicles.id, trips.vehicleId))
     .innerJoin(drivers, eq(drivers.id, trips.driverId))
     .innerJoin(routes, eq(routes.id, trips.routeId))
+    .innerJoin(cards, eq(cards.id, trips.cardId))
     .innerJoin(
       sql`lateral (
         select ${MONEY} from ledger_entries e
@@ -122,7 +124,6 @@ export async function getTripDetail(db: Db, id: string): Promise<TripDetail> {
   return snapshot(db, async (tx) => {
     const [row] = await selectTrips(tx, [id]);
     if (row === undefined) throw new ApiProblem('UNKNOWN_TRIP', 'There is no such trip.');
-    const [card] = await tx.select().from(cards).where(eq(cards.id, row.trip.cardId));
     const taps = await tx
       .select()
       .from(readerEvents)
@@ -162,14 +163,14 @@ export async function getTripDetail(db: Db, id: string): Promise<TripDetail> {
       }
       ledger[ledger.length - 1].entries.push({
         account: account as 'CARD_FLOAT' | 'OPERATOR_PAYABLE' | 'DRIVER_PAYABLE',
-        holder: operatorName ?? driverName ?? card.tagSerial,
+        holder: operatorName ?? driverName ?? row.cardUid,
         amountPaisa,
       });
     }
 
     return {
       ...tripRecord(row),
-      cardUid: card.tagSerial,
+      cardUid: row.cardUid,
       tier: row.trip.tier,
       groupSize: row.trip.groupSize,
       taps: taps.map((tap) => ({
@@ -250,6 +251,7 @@ export async function getClearing(
       nextAfter: String(rows[0]?.trip.settleNumber ?? after ?? 0),
       totals: {
         cardMoneyPaisa: sumOf(accounts.filter((row) => row.account === 'CARD_FLOAT')),
+        heldTopUpsPaisa: sumOf(accounts.filter((row) => row.account === 'HELD_TOP_UPS')),
         operators: operatorRows.map(({ id, name }) => ({
           id,
           name,
