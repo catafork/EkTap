@@ -1,4 +1,5 @@
-import { PAISA_PER_RUPEE } from '../shared/money';
+import { PAISA_PER_RUPEE, rupeesToPaisa } from '../shared/money';
+import { addDays, nepalDayStart } from '../shared/nepalTime';
 
 /** Shown in Nepal time wherever the browser is. */
 const TIME_ZONE = 'Asia/Kathmandu';
@@ -7,11 +8,11 @@ const rupeeFormat = new Intl.NumberFormat('en-IN', { maximumFractionDigits: 2 })
 
 /** Paisa as rupees for display, e.g. 123450 → "Rs 1,234.50". The only place paisa become rupees. */
 export function rupees(paisa: number): string {
-  const whole = paisa % PAISA_PER_RUPEE === 0;
-  const text = whole
-    ? rupeeFormat.format(paisa / PAISA_PER_RUPEE)
-    : (paisa / PAISA_PER_RUPEE).toLocaleString('en-IN', { minimumFractionDigits: 2 });
-  return `Rs ${text}`;
+  const size = Math.abs(paisa) / PAISA_PER_RUPEE;
+  const text = Number.isInteger(size)
+    ? rupeeFormat.format(size)
+    : size.toLocaleString('en-IN', { minimumFractionDigits: 2 });
+  return `${paisa < 0 ? '-' : ''}Rs ${text}`;
 }
 
 const dateTimeFormat = new Intl.DateTimeFormat('en-GB', {
@@ -45,6 +46,13 @@ export function km(metres: number | null): string {
   return metres === null ? '—' : `${(metres / 1000).toFixed(1)} km`;
 }
 
+/** A fare region like KATHMANDU_VALLEY, as "Kathmandu Valley". */
+export function regionName(region: string): string {
+  return region
+    .toLowerCase()
+    .replace(/(^|_)(.)/g, (_match, gap: string, letter: string) => (gap && ' ') + letter.toUpperCase());
+}
+
 const TIER_NAMES: Record<string, string> = {
   REGULAR: 'Regular',
   STUDENT: 'Student',
@@ -54,4 +62,46 @@ const TIER_NAMES: Record<string, string> = {
 
 export function tierName(tier: string): string {
   return TIER_NAMES[tier] ?? tier;
+}
+
+/** Paisa from what someone typed in rupees. */
+export function paisaFrom(rupeesText: string): number {
+  return rupeesToPaisa(Number(rupeesText));
+}
+
+const fullDateFormat = new Intl.DateTimeFormat('en-GB', {
+  timeZone: TIME_ZONE,
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+
+export function fullDate(iso: string): string {
+  return fullDateFormat.format(new Date(iso));
+}
+
+/** The last day something is valid, for an expiry that is the first moment after it. */
+export function lastDay(expiry: string): string {
+  return fullDate(new Date(Date.parse(expiry) - 1).toISOString());
+}
+
+/** A Nepal day like 2026-12-19, as "19 Dec". */
+export function dayOf(date: string): string {
+  return day(`${date}T12:00:00+05:45`);
+}
+
+/** A month like 2026-12, as "December 2026". */
+export function monthOf(month: string): string {
+  return new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric' }).format(
+    new Date(`${month}-15T12:00:00`),
+  );
+}
+
+/** The last moment of a chosen date in Nepal, as the API takes it: the start of the next day. */
+export function endOfDay(date: string): string {
+  return nepalDayStart(addDays(date, 1))!.toISOString();
+}
+
+export function count(number: number, one: string, many = `${one}s`): string {
+  return `${number} ${number === 1 ? one : many}`;
 }
