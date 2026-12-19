@@ -1,5 +1,5 @@
 // Demo backend for EkTap Conductor. No dependencies: `node android/demo/mock-server.mjs`
-// Then `adb reverse tcp:3000 tcp:3000` and sign in on the phone with any device code (DEMO01 is the documented one).
+// Then `adb reverse tcp:3001 tcp:3001` and sign in on the phone with any device code (DEMO01 is the documented one).
 //
 // Any NFC card the phone has never seen gets registered on its first tap, in this order:
 //   1st new card: regular,  Rs 200
@@ -9,7 +9,8 @@
 //   5th and later: not registered (rejected)
 import http from 'node:http';
 
-const PORT = 3000;
+// Same port and /api prefix as the real API (server/config.ts), so the app's default address works.
+const PORT = 3001;
 
 const buses = [
   { id: 'bus-1', plate: 'Ba 2 Kha 4567', routeName: 'Kalanki – Ratnapark (Ring Road)', operatorName: 'Sajha Yatayat' },
@@ -156,5 +157,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, () => {
-  console.log(`EkTap demo backend on http://127.0.0.1:${PORT} (any device code, route ${route.stops.at(-1).kmFromStart} km)`);
+  console.log(`EkTap demo backend on http://127.0.0.1:${PORT}/api (any device code, route ${route.stops.at(-1).kmFromStart} km)`);
 });

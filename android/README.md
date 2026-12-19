@@ -32,16 +32,16 @@ Run the unit tests (fare rules, tap processor, odometer, URL guard):
 
 ### Connect the phone to a backend on your computer
 
-Start the EkTap backend on port 3000, plug the phone in over USB, then forward the port:
+Start the EkTap API (`npm run dev:api` from the repo root, port 3001), plug the phone in over USB,
+then forward the port:
 
 ```bash
-adb reverse tcp:3000 tcp:3000
+adb reverse tcp:3001 tcp:3001
 ```
 
-The phone can now reach your computer at `http://127.0.0.1:3000`, which is the default server
-address. To use a server on your LAN instead, open **Advanced** on the sign-in screen and enter it
-(for example `http://192.168.1.20:3000`). If the backend mounts its routes under a prefix such as
-`/api`, include it: `http://127.0.0.1:3000/api`.
+The phone can now reach your computer at `http://127.0.0.1:3001/api`, which is the default
+server address. To use a server on your LAN instead, open **Advanced** on the sign-in screen and
+enter it, for example `http://192.168.1.20:3001/api`.
 
 The phone still needs Wi-Fi or mobile data to count as "online": Android only reports a network
 that offers internet, and sync waits for one.
