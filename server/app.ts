@@ -9,6 +9,7 @@ import { PHOTO_REQUEST_LIMIT } from './config.js';
 import { requireCronSecret, runDailyJob } from './dailyJob.js';
 import type { Services } from './dailyJob.js';
 import type { Db } from './db/client.js';
+import { dotmRouter } from './dotm.js';
 import { answerError, answerNoRoute } from './errors.js';
 import { ownerRouter } from './owner.js';
 import { readerRouter } from './reader.js';
@@ -34,6 +35,8 @@ export function createApp(db: Db, verifyToken: VerifyToken, services: Services) 
   app.get('/api/health', (_req, res: Response<HealthResponse>) => {
     res.json({ ok: true, time: new Date().toISOString() });
   });
+
+  app.use('/api/dotm', dotmRouter());
 
   // The conductor phone signs in with its own device token, not a Supabase login.
   app.use('/api', readerRouter(db));

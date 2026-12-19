@@ -5,6 +5,12 @@
  */
 
 import type { Tier } from './cardRecord.js';
+import type {
+  DotmNotice,
+  DotmQuoteResult,
+  DotmRatesPayload,
+  DotmRatesSource,
+} from './dotm.js';
 import type { FareSlab } from './fares.js';
 import type { Role } from './roles.js';
 
@@ -99,6 +105,36 @@ export type Page<T> = {
 
 /** GET /api/health */
 export type HealthResponse = { ok: true; time: string };
+
+export type DotmRatesResponse = DotmRatesPayload;
+
+export type DotmQuoteResponse = DotmQuoteResult & {
+  source: DotmRatesSource;
+  fetchedAt: string;
+  sourceUrl: string;
+  checksum: string;
+  effectiveNotice: DotmNotice | null;
+  distanceSource: 'ODOMETER' | 'GPS_ESTIMATE' | 'ROUTE_FULL';
+};
+
+export type DotmLocationResponse = {
+  lat: number;
+  lng: number;
+  displayName: string;
+  city: string;
+  district: string | null;
+  nearestHubCity: string;
+  nearestHubDistanceMetres: number;
+  source: 'NOMINATIM' | 'CACHE' | 'FALLBACK';
+  attribution: string;
+};
+
+export type DotmDirectionsResponse = {
+  distanceMetres: number;
+  durationSeconds: number | null;
+  source: 'OSRM' | 'CACHE' | 'ESTIMATE';
+  attribution: string;
+};
 
 // ---- Any login ----
 

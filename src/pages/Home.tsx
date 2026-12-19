@@ -189,6 +189,11 @@ export function Home() {
               ? 'प्रणाली सुरु हुँदाका काठमाडौं उपत्यकाका भाडादरहरू। पूरा भाडा दूरीमा मात्र भर पर्छ।'
               : 'The Kathmandu Valley fares the system starts with. The full fare depends only on the distance.'}
           </p>
+          <p className="text-sm">
+            <Link to="/fare-check" className="font-medium text-primary underline underline-offset-4">
+              {ne ? 'लाइभ DoTM भाडा र GPS जाँच खोल्नुहोस्' : 'Open live DoTM fare and GPS check'}
+            </Link>
+          </p>
         </div>
         <div className="rounded-2xl bg-card p-5">
           <table className="w-full text-left max-sm:text-sm">

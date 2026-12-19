@@ -4,6 +4,7 @@ import { expect, it } from 'vitest';
 /** Each file with routes in it, and the path its routes are mounted under. */
 const ROUTE_FILES = [
   ['server/app.ts', ''],
+  ['server/dotm.ts', '/api/dotm'],
   ['server/reader.ts', '/api'],
   ['server/cardRoutes.ts', '/api/admin/cards'],
   ['server/admin.ts', '/api/admin'],

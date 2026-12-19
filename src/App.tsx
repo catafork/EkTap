@@ -11,6 +11,9 @@ const OwnerArea = lazy(async () => ({ default: (await import('./pages/owner')).O
 const AdminArea = lazy(async () => ({ default: (await import('./pages/admin')).AdminArea }));
 const Login = lazy(async () => ({ default: (await import('./pages/Login')).Login }));
 const Lab = lazy(async () => ({ default: (await import('./pages/Lab')).Lab }));
+const FareCheck = lazy(async () => ({
+  default: (await import('./pages/FareCheck')).FareCheck,
+}));
 const RequireRole = lazy(async () => ({
   default: (await import('./auth/RequireRole')).RequireRole,
 }));
@@ -29,6 +32,7 @@ export function App() {
           <Route element={<PublicLayout />}>
             <Route path="/" element={<Home />} />
             <Route path="/reader" element={<Reader />} />
+            <Route path="/fare-check" element={<FareCheck />} />
             <Route path="/lab" element={<Lab />} />
             <Route path="/login" element={<Login />} />
             <Route path="*" element={<NotFound />} />

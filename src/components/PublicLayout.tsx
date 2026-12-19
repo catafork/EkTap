@@ -39,6 +39,12 @@ export function PublicLayout() {
             EkTap
           </Link>
           <NavLink
+            to="/fare-check"
+            className="flex h-11 items-center rounded-full px-4 text-sm font-medium hover:bg-secondary max-sm:hidden"
+          >
+            {ne ? 'भाडा जाँच' : 'Fare check'}
+          </NavLink>
+          <NavLink
             to="/reader"
             className="flex h-11 items-center rounded-full px-4 text-sm font-medium hover:bg-secondary max-sm:hidden"
           >
@@ -71,6 +77,9 @@ export function PublicLayout() {
       </main>
       <footer className="mx-auto flex max-w-6xl flex-wrap gap-x-6 gap-y-2 border-t px-4 py-8 text-sm text-muted-foreground sm:px-8">
         <span className="mr-auto">{ne ? 'EkTap। एक भनेको एउटा हो।' : 'EkTap. एक means one.'}</span>
+        <Link to="/fare-check" className="hover:text-foreground">
+          {ne ? 'भाडा जाँच' : 'Fare check'}
+        </Link>
         <Link to="/reader" className="hover:text-foreground">
           {ne ? 'चालकका लागि' : 'For drivers'}
         </Link>

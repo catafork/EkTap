@@ -89,6 +89,34 @@ Is the server up?
 { "ok": true, "time": "2026-12-19T10:00:00.000Z" }
 ```
 
+### GET /api/dotm/rates
+
+Fetches and parses live inter-province passenger and cargo fare tables from `https://dotm.gov.np/pages/find-rental-rates/`, caching results in memory for 6 hours and falling back to the last cached copy or bundled snapshot when DoTM is unreachable. Pass `?refresh=1` to request a fresh fetch (rate-limited to once per minute).
+
+- **Output:** `DotmRatesResponse`
+- **Errors:** `BAD_REQUEST`
+
+### GET /api/dotm/quote
+
+Calculates the official fare and optional overcharge verdict from the cached or live DoTM federal inter-province table, Koshi Province official notice (`2083/03/23 BS`), Kathmandu Valley slabs, and GPS distance. Accepts `distanceMetres` or `distanceKm`, or all four of `originLat`, `originLng`, `destLat`, and `destLng`, or `routeId` (`1..280` federal DoTM, `1001..1063` Koshi Province). Optional query params: `busClass` (`NORMAL`, `DELUXE`, `SUPER_DELUXE`), `tier` (`REGULAR`, `STUDENT`, `SENIOR`, `TOURIST`), `mode` (`AUTO`, `VALLEY`, `ROUTE`, `FORMULA`), `region` (`KOSHI`), `terrain` (`TERAI`, `CHURE`, `HILLY`), `quotedPaisa` or `quotedRupees`.
+
+- **Output:** `DotmQuoteResponse`
+- **Errors:** `BAD_REQUEST`, `INVALID_TIER`, `UNKNOWN_ROUTE`
+
+### GET /api/dotm/location
+
+Resolves live `lat` and `lng` coordinates to the nearest Nepal city hub and, respecting Nominatim's 1 request/second rate limit with a 24-hour rounded-coordinate cache, reverse geocodes the city and district via OpenStreetMap Nominatim. Falls back to the nearest verified Nepal city hub when Nominatim is unavailable or throttled.
+
+- **Output:** `DotmLocationResponse`
+- **Errors:** `BAD_REQUEST`
+
+### GET /api/dotm/directions
+
+Returns driving road distance between `fromLat`, `fromLng`, `toLat`, and `toLng` via OSRM with caching and a 1 request/second throttle, falling back to great-circle distance multiplied by the road factor when OSRM is unavailable or throttled.
+
+- **Output:** `DotmDirectionsResponse`
+- **Errors:** `BAD_REQUEST`
+
 ## Any website user
 
 ### GET /api/me

@@ -127,3 +127,11 @@ export const FORGOTTEN_TRIP_MS = 12 * 60 * 60_000;
 
 /** Most taps one /api/sync/events request may carry. The phone sends 100 at a time. */
 export const READER_MAX_EVENTS_PER_SYNC = 500;
+
+export const DOTM_CACHE_TTL_MS = 6 * 60 * 60_000;
+export const DOTM_MIN_REFRESH_INTERVAL_MS = 60_000;
+export const DOTM_FETCH_TIMEOUT_MS = 10_000;
+export const DOTM_NOTICE_TIMEOUT_MS = 5_000;
+export const DOTM_GEO_TIMEOUT_MS = 5_000;
+export const DOTM_GEO_CACHE_TTL_MS = 24 * 60 * 60_000;
+export const DOTM_OSM_MIN_INTERVAL_MS = 1_100;
