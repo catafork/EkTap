@@ -16,15 +16,18 @@ import {
   Empty,
   Field,
   ListBody,
+  LoadFailed,
   PageHeader,
   Panel,
   Plate,
   Select,
   Table,
   TextInput,
+  TextLink,
   textOf,
 } from '@/components/kit';
-import { count, dateTime, paisaFrom, rupees } from '@/format';
+import { paisaFrom } from '@/format';
+import { useLocale } from '@/i18n/lang';
 
 async function loadChoices() {
   const [operators, vehicles] = await Promise.all([
@@ -38,6 +41,7 @@ type Choices = Awaited<ReturnType<typeof loadChoices>>;
 
 /** A new split: for a whole company, or for one bus ("vehicle:<id>"). */
 function NewSplit({ choices, reload }: { choices: Choices; reload: () => Promise<void> }) {
+  const { t, number } = useLocale();
   const { operators, vehicles } = choices;
   const [target, setTarget] = useState('');
   const [percent, setPercent] = useState(70);
@@ -50,12 +54,15 @@ function NewSplit({ choices, reload }: { choices: Choices; reload: () => Promise
       trigger={
         <Button size="lg" disabled={operators.length === 0}>
           <Plus />
-          New split
+          {t('New split', 'नयाँ बाँडफाँट')}
         </Button>
       }
-      title="New split"
-      description="It is for trips that begin from then on. Earlier trips keep the split they began with."
-      submit="Save"
+      title={t('New split', 'नयाँ बाँडफाँट')}
+      description={t(
+        'It is for trips that begin from then on. Earlier trips keep the split they began with.',
+        'यो त्यसपछि सुरु हुने यात्रामा लागू हुन्छ। पहिलेका यात्राको बाँडफाँट बदलिँदैन।',
+      )}
+      submit={t('Save', 'सेभ गर्नुहोस्')}
       onSubmit={async (form) => {
         const start = textOf(form, 'startsOn');
         await post('/owner/split-rules', {
@@ -73,52 +80,66 @@ function NewSplit({ choices, reload }: { choices: Choices; reload: () => Promise
         await reload();
       }}
     >
-      <Field label="For">
+      <Field label={t('For', 'कसका लागि')}>
         <Select value={target} onChange={(event) => setTarget(event.target.value)}>
           {operators.map((operator, index) => (
             <option key={operator.id} value={index === 0 ? '' : operator.id}>
-              All buses of {operator.name}
+              {t(`All buses of ${operator.name}`, `${operator.name} का सबै बस`)}
             </option>
           ))}
           {vehicles.map((row) => (
             <option key={row.id} value={row.id}>
-              Only {row.plate}
+              {t(`Only ${row.plate}`, `${row.plate} मात्र`)}
             </option>
           ))}
         </Select>
       </Field>
       {vehicle !== undefined && (
-        <label className="flex items-center gap-2 text-sm">
+        <label className="flex min-h-11 items-center gap-2.5 text-sm">
           <input
             type="checkbox"
             checked={useDefault}
             onChange={(event) => setUseDefault(event.target.checked)}
-            className="size-4 accent-primary"
+            className="size-5 accent-primary"
           />
-          Go back to the company’s split for this bus
+          {t(
+            'Go back to the company’s split for this bus',
+            'यो बसमा फेरि कम्पनीकै बाँडफाँट लागू गर्नुहोस्',
+          )}
         </label>
       )}
       {!followsDefault && (
         <>
-          <Field label={`You ${percent}%, the driver ${100 - percent}%`}>
+          <Field
+            label={t(
+              `You ${percent}%, the driver ${100 - percent}%`,
+              `तपाईं ${number(percent)}%, चालक ${number(100 - percent)}%`,
+            )}
+          >
             <input
               type="range"
               min={0}
               max={100}
               value={percent}
               onChange={(event) => setPercent(Number(event.target.value))}
-              className="w-full accent-primary"
+              className="h-11 w-full accent-primary"
             />
           </Field>
           <Field
-            label="Fuel each day, in rupees"
-            hint="Taken for you from each bus’s first fares of the day, before the split. 0 for none."
+            label={t('Fuel each day, in rupees', 'दिनको इन्धन, रुपैयाँमा')}
+            hint={t(
+              'Taken for you from each bus’s first fares of the day, before the split. 0 for none.',
+              'बाँड्नुअघि हरेक बसको दिनको सुरुको भाडाबाट तपाईंका लागि काटिन्छ। नचाहिए ० राख्नुहोस्।',
+            )}
           >
             <TextInput name="fuel" type="number" min={0} step={1} defaultValue={0} />
           </Field>
         </>
       )}
-      <Field label="Starts" hint="Leave empty to start now.">
+      <Field
+        label={t('Starts', 'सुरु हुने दिन')}
+        hint={t('Leave empty to start now.', 'अहिले नै सुरु गर्न खाली छोड्नुहोस्।')}
+      >
         <TextInput name="startsOn" type="date" min={nepalDay(new Date(Date.now() + 86_400_000))} />
       </Field>
     </ActionDialog>
@@ -126,36 +147,61 @@ function NewSplit({ choices, reload }: { choices: Choices; reload: () => Promise
 }
 
 function Comparison({ period }: { period: LeaseComparison }) {
+  const { t, money, number, count } = useLocale();
   const { totals } = period;
   const better = totals.ektap.ownerPaisa - totals.lease.ownerPaisa;
   return (
     <Panel
-      title={`Last ${period.days} days`}
+      title={t(`Last ${period.days} days`, `पछिल्ला ${number(period.days)} दिन`)}
       hint={
         period.vehicles.length === 0
           ? undefined
           : better >= 0
-            ? `EkTap earned you ${rupees(better)} more than the lease would have.`
-            : `The lease would have earned you ${rupees(-better)} more than EkTap.`
+            ? t(
+                `EkTap earned you ${money(better)} more than the lease would have.`,
+                `EkTap बाट ठेक्काभन्दा ${money(better)} बढी आम्दानी भयो।`,
+              )
+            : t(
+                `The lease would have earned you ${money(-better)} more than EkTap.`,
+                `ठेक्काबाट EkTap भन्दा ${money(-better)} बढी आम्दानी हुन्थ्यो।`,
+              )
       }
     >
       {period.vehicles.length === 0 ? (
-        <Empty>Set a daily lease on a bus to see the two side by side.</Empty>
+        <Empty action={<TextLink to="/owner/buses">{t('Go to Buses', 'बसहरूमा जानुहोस्')}</TextLink>}>
+          {t(
+            'Set a daily lease on a bus to see the two side by side.',
+            'दुवैलाई सँगै हेर्न बसमा दैनिक ठेक्का राख्नुहोस्।',
+          )}
+        </Empty>
       ) : (
-        <Table head={['Bus', 'Days with fares', 'You: lease', 'You: EkTap', 'Driver: lease', 'Driver: EkTap']}>
+        <Table
+          numeric={[1, 2, 3, 4, 5]}
+          head={[
+            t('Bus', 'बस'),
+            t('Days with fares', 'भाडा उठेका दिन'),
+            t('You: lease', 'तपाईं: ठेक्का'),
+            t('You: EkTap', 'तपाईं: EkTap'),
+            t('Driver: lease', 'चालक: ठेक्का'),
+            t('Driver: EkTap', 'चालक: EkTap'),
+          ]}
+        >
           {period.vehicles.map((vehicle) => (
             <tr key={vehicle.id}>
               <Cell className="whitespace-nowrap">
                 <Plate>{vehicle.plate}</Plate>
                 <span className="block text-xs text-muted-foreground">
-                  {rupees(vehicle.dailyLeasePaisa)} a day
+                  {t(
+                    `${money(vehicle.dailyLeasePaisa)} a day`,
+                    `दिनको ${money(vehicle.dailyLeasePaisa)}`,
+                  )}
                 </span>
               </Cell>
-              <Cell>{count(vehicle.daysWithData, 'day')}</Cell>
-              <Cell className="tabular-nums">{rupees(vehicle.lease.ownerPaisa)}</Cell>
-              <Cell className="font-medium tabular-nums">{rupees(vehicle.ektap.ownerPaisa)}</Cell>
-              <Cell className="tabular-nums">{rupees(vehicle.lease.driverPaisa)}</Cell>
-              <Cell className="font-medium tabular-nums">{rupees(vehicle.ektap.driverPaisa)}</Cell>
+              <Cell>{count(vehicle.daysWithData, 'day', 'दिन')}</Cell>
+              <Cell>{money(vehicle.lease.ownerPaisa)}</Cell>
+              <Cell className="font-bold">{money(vehicle.ektap.ownerPaisa)}</Cell>
+              <Cell>{money(vehicle.lease.driverPaisa)}</Cell>
+              <Cell className="font-bold">{money(vehicle.ektap.driverPaisa)}</Cell>
             </tr>
           ))}
         </Table>
@@ -165,43 +211,83 @@ function Comparison({ period }: { period: LeaseComparison }) {
 }
 
 export function Split() {
-  const { data: choices } = useLoad(loadChoices);
+  const { t, money, number, dateTime } = useLocale();
+  const { data: choices, failed, reload } = useLoad(loadChoices);
   const rules = useList<SplitRuleVersion>('/owner/split-rules');
-  const { data: comparison } = useApi<LeaseComparisonResponse>('/owner/lease-comparison');
+  const comparison = useApi<LeaseComparisonResponse>('/owner/lease-comparison');
   const nameOf = new Map(choices?.operators.map((operator) => [operator.id, operator.name]));
   return (
     <>
       <PageHeader
-        title="Split and lease"
+        title={t('Split and lease', 'बाँडफाँट र ठेक्का')}
         actions={choices && <NewSplit choices={choices} reload={rules.reload} />}
       >
-        How each fare is shared between you and the driver, and how that compares with a daily lease.
+        {t(
+          'How each fare is shared between you and the driver, and how that compares with a daily lease.',
+          'हरेक भाडा तपाईं र चालकबीच कसरी बाँडिन्छ, र दैनिक ठेक्कासँग तुलना गर्दा कस्तो छ।',
+        )}
       </PageHeader>
-      <Panel title="Splits" hint="The latest first. An old one is never changed.">
-        <ListBody list={rules} empty="None.">
+      {choices === null && failed && (
+        <LoadFailed
+          what={t(
+            'Could not load your buses, so a new split cannot be made yet.',
+            'बस लोड भएनन्, त्यसैले अहिले नयाँ बाँडफाँट बनाउन मिल्दैन।',
+          )}
+          onRetry={() => void reload()}
+        />
+      )}
+      <Panel
+        title={t('Splits', 'बाँडफाँटहरू')}
+        hint={t(
+          'The latest first. An old one is never changed.',
+          'पछिल्लो सबैभन्दा माथि। पुरानो कहिल्यै बदलिँदैन।',
+        )}
+      >
+        <ListBody list={rules} empty={t('None yet.', 'अहिलेसम्म छैन।')}>
           {(items) => (
-            <Table head={['For', 'You', 'Driver', 'Fuel first', 'From']}>
+            <Table
+              numeric={[1, 2, 3]}
+              head={[
+                t('For', 'कसका लागि'),
+                t('You', 'तपाईं'),
+                t('Driver', 'चालक'),
+                t('Fuel first', 'पहिले इन्धन'),
+                t('From', 'देखि'),
+              ]}
+            >
               {items.map((rule) => (
                 <tr key={rule.id}>
-                  <Cell className="font-medium">
-                    {rule.vehicle?.plate ?? `All of ${nameOf.get(rule.operatorId) ?? 'your buses'}`}
+                  <Cell className="font-semibold">
+                    {rule.vehicle ? (
+                      <Plate>{rule.vehicle.plate}</Plate>
+                    ) : (
+                      t(
+                        `All of ${nameOf.get(rule.operatorId) ?? 'your buses'}`,
+                        `${nameOf.get(rule.operatorId) ?? 'तपाईं'} का सबै बस`,
+                      )
+                    )}
                   </Cell>
                   {rule.ownerPercent === null ? (
                     <Cell colSpan={3} className="text-muted-foreground">
-                      The company’s split again
+                      {t('The company’s split again', 'फेरि कम्पनीकै बाँडफाँट')}
                     </Cell>
                   ) : (
                     <>
-                      <Cell className="tabular-nums">{rule.ownerPercent}%</Cell>
-                      <Cell className="tabular-nums">{rule.driverPercent}%</Cell>
-                      <Cell className="tabular-nums">
-                        {rule.dailyFuelPaisa === 0 ? '—' : `${rupees(rule.dailyFuelPaisa)} a day`}
+                      <Cell>{number(rule.ownerPercent)}%</Cell>
+                      <Cell>{number(rule.driverPercent ?? 0)}%</Cell>
+                      <Cell>
+                        {rule.dailyFuelPaisa === 0
+                          ? '—'
+                          : t(
+                              `${money(rule.dailyFuelPaisa)} a day`,
+                              `दिनको ${money(rule.dailyFuelPaisa)}`,
+                            )}
                       </Cell>
                     </>
                   )}
                   <Cell className="whitespace-nowrap">
                     {/* An operator's first split starts in 2000: before any trip there is. */}
-                    {rule.startsAt < '2001' ? 'The start' : dateTime(rule.startsAt)}
+                    {rule.startsAt < '2001' ? t('The start', 'सुरुदेखि') : dateTime(rule.startsAt)}
                   </Cell>
                 </tr>
               ))}
@@ -209,10 +295,26 @@ export function Split() {
           )}
         </ListBody>
       </Panel>
-      {comparison?.periods.map((period) => <Comparison key={period.days} period={period} />)}
+      {comparison.data === null ? (
+        comparison.failed ? (
+          <LoadFailed
+            what={t(
+              'Could not load the comparison with a lease.',
+              'ठेक्कासँगको तुलना लोड भएन।',
+            )}
+            onRetry={() => void comparison.reload()}
+          />
+        ) : (
+          <div className="h-40 animate-pulse rounded-2xl bg-card" />
+        )
+      ) : (
+        comparison.data.periods.map((period) => <Comparison key={period.days} period={period} />)
+      )}
       <p className="text-sm text-muted-foreground">
-        The comparison counts only days a bus took fares on. Under a lease the driver buys the fuel, and
-        with EkTap you do.
+        {t(
+          'The comparison counts only days a bus took fares on. Under a lease the driver buys the fuel, and with EkTap you do.',
+          'तुलनामा बसले भाडा उठाएका दिन मात्र गनिन्छन्। ठेक्कामा इन्धन चालकले किन्छन्, EkTap मा तपाईंले।',
+        )}
       </p>
     </>
   );

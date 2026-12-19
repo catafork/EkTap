@@ -1,88 +1,105 @@
 import { useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { ArrowLeft, Download } from 'lucide-react';
+import { useParams } from 'react-router';
+import { Download } from 'lucide-react';
 import type { Payout, PayoutLine } from '../../shared/api';
 import { download, post, useAction, useApi, useList } from '@/api';
 import { Button } from '@/components/Button';
 import {
   ActionDialog,
+  BackLink,
+  Board,
   Cell,
   Field,
   ListBody,
   LoadFailed,
   Loading,
   Notice,
+  Outcome,
   PageHeader,
   Panel,
   Plate,
-  Stat,
-  Stats,
   Table,
   Tag,
   TextInput,
+  TextLink,
   textOf,
 } from '@/components/kit';
 import type { Tone } from '@/components/kit';
-import { dateTime, dayOf, fullDate, km, rupees } from '@/format';
+import { useLocale } from '@/i18n/lang';
+import type { Lang } from '@/i18n/lang';
 
 /** Whose payouts: an owner sees their own, an admin everyone's. */
 type Area = 'owner' | 'admin';
 
-const STATUS: Record<Payout['status'], [Tone, string]> = {
-  SENT: ['good', 'Sent'],
-  PENDING: ['warning', 'Waiting'],
-  FAILED: ['bad', 'Failed'],
+const STATUS: Record<Payout['status'], [Tone, Record<Lang, string>]> = {
+  SENT: ['good', { en: 'Sent', ne: 'पठाइयो' }],
+  PENDING: ['warning', { en: 'Waiting', ne: 'बाँकी' }],
+  FAILED: ['bad', { en: 'Failed', ne: 'असफल' }],
 };
 
 function PayoutStatus({ payout }: { payout: Payout }) {
-  return <Tag tone={STATUS[payout.status][0]}>{STATUS[payout.status][1]}</Tag>;
+  const { lang } = useLocale();
+  return <Tag tone={STATUS[payout.status][0]}>{STATUS[payout.status][1][lang]}</Tag>;
 }
 
-const payeeKind = (payout: Payout) => (payout.payee.type === 'OWNER' ? 'Owner' : 'Driver');
-
 function Simulated() {
+  const { t } = useLocale();
   return (
     <Notice tone="warning">
-      Payouts are simulated. The amounts are real sums from the fares, but no money is sent to a bank
-      yet.
+      {t(
+        'Payouts are simulated. The amounts are real sums from the fares, but no money is sent to a bank yet.',
+        'भुक्तानी परीक्षण मात्र हो। रकम भाडाकै साँचो हिसाब हो, तर अहिले बैंकमा पैसा पठाइँदैन।',
+      )}
     </Notice>
   );
 }
 
 export function PayoutList({ area }: { area: Area }) {
+  const { t, money, dayOf } = useLocale();
   const list = useList<Payout>(`/${area}/payouts`);
   return (
     <>
-      <PageHeader title="Payouts">
-        Every night, just after midnight, each owner and driver is paid what the day’s fares earned
-        them.
+      <PageHeader title={t('Payouts', 'भुक्तानी')}>
+        {t(
+          'Every night, just after midnight, each owner and driver is paid what the day’s fares earned them.',
+          'हरेक रात १२ बजेपछि मालिक र चालकले त्यो दिनको भाडाबाट आफ्नो हिस्सा पाउँछन्।',
+        )}
       </PageHeader>
       <Simulated />
       <Panel>
-        <ListBody list={list} empty="None yet. The first one comes the night after the first paid trip.">
+        <ListBody list={list} empty={t(
+            'None yet. The first one comes the night after the first paid trip.',
+            'अहिलेसम्म छैन। पहिलो यात्राको भाडा उठेको राति पहिलो भुक्तानी हुन्छ।',
+          )}>
           {(payouts) => (
-            <Table head={['Day', 'Paid to', 'Amount', 'Status', '']}>
+            <Table
+              numeric={[2]}
+              head={[
+                t('Day', 'दिन'),
+                t('Paid to', 'कसलाई'),
+                t('Amount', 'रकम'),
+                t('Status', 'अवस्था'),
+                '',
+              ]}
+            >
               {payouts.map((payout) => (
                 <tr key={payout.id}>
                   <Cell className="whitespace-nowrap">{dayOf(payout.day)}</Cell>
                   <Cell>
-                    <span className="block font-medium">{payout.payee.name}</span>
+                    <span className="block font-semibold">{payout.payee.name}</span>
                     <span className="block text-xs text-muted-foreground">
-                      {payeeKind(payout)}
+                      {payout.payee.type === 'OWNER' ? t('Owner', 'मालिक') : t('Driver', 'चालक')}
                       {payout.payee.type === 'DRIVER' && ` · ${payout.operator.name}`}
                     </span>
                   </Cell>
-                  <Cell className="font-medium tabular-nums">{rupees(payout.amountPaisa)}</Cell>
+                  <Cell className="font-bold">{money(payout.amountPaisa)}</Cell>
                   <Cell>
                     <PayoutStatus payout={payout} />
                   </Cell>
                   <Cell className="text-right">
-                    <Link
-                      to={`/${area}/payouts/${payout.id}`}
-                      className="font-medium text-primary hover:underline"
-                    >
-                      Statement
-                    </Link>
+                    <TextLink to={`/${area}/payouts/${payout.id}`}>
+                      {t('Statement', 'विवरण')}
+                    </TextLink>
                   </Cell>
                 </tr>
               ))}
@@ -99,19 +116,15 @@ export function PayoutStatement({ area }: { area: Area }) {
   const path = `/${area}/payouts/${encodeURIComponent(id)}`;
   const { data: payout, failed, reload } = useApi<Payout>(path);
   const lines = useList<PayoutLine>(`${path}/trips`);
-  const { busy, message, run } = useAction(async () => {});
+  const { t, money, distance, dateTime, fullDate } = useLocale();
+  const { busy, result, run } = useAction();
   const [markedFailed, setMarkedFailed] = useState(false);
 
   if (payout === null) return failed ? <LoadFailed onRetry={() => void reload()} /> : <Loading />;
+  const upTo = fullDate(`${payout.day}T12:00:00+05:45`);
   return (
     <>
-      <Link
-        to={`/${area}/payouts`}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" />
-        All payouts
-      </Link>
+      <BackLink to={`/${area}/payouts`}>{t('All payouts', 'सबै भुक्तानी')}</BackLink>
       <PageHeader
         title={payout.payee.name}
         actions={
@@ -146,41 +159,53 @@ export function PayoutStatement({ area }: { area: Area }) {
               }
             >
               <Download />
-              Download CSV
+              {t('Download CSV', 'CSV डाउनलोड')}
             </Button>
           </>
         }
       >
-        {payeeKind(payout)} payout for trips up to {fullDate(`${payout.day}T12:00:00+05:45`)}.
+        {payout.payee.type === 'OWNER'
+          ? t(`Owner payout for trips up to ${upTo}.`, `${upTo} सम्मका यात्राको मालिकको भुक्तानी।`)
+          : t(`Driver payout for trips up to ${upTo}.`, `${upTo} सम्मका यात्राको चालकको भुक्तानी।`)}
       </PageHeader>
       <Simulated />
       {markedFailed && <Notice>It will be in the next payout.</Notice>}
-      {message !== '' && <Notice tone="bad">{message}</Notice>}
-      <Stats>
-        <Stat label="Amount" value={rupees(payout.amountPaisa)} />
-        <Stat
-          label="Status"
-          value={<PayoutStatus payout={payout} />}
-          note={payout.failureReason ?? (payout.sentAt && dateTime(payout.sentAt))}
-        />
-        <Stat
-          label="Reference"
-          value={
-            <span className="font-mono text-base break-all">{payout.transferReference ?? '—'}</span>
-          }
-        />
-      </Stats>
-      <Panel title="What it pays for" hint="The shares add up to the amount.">
-        <ListBody list={lines} empty="Nothing.">
+      <Outcome result={result} />
+      <Board label={t('Amount', 'रकम')} value={money(payout.amountPaisa)}>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <PayoutStatus payout={payout} />
+          {payout.failureReason ?? (payout.sentAt && dateTime(payout.sentAt))}
+        </p>
+        {payout.transferReference && (
+          <p className="text-sm">
+            {t('Reference', 'सन्दर्भ नम्बर')}{' '}
+            <span className="font-mono break-all">{payout.transferReference}</span>
+          </p>
+        )}
+      </Board>
+      <Panel
+        title={t('What it pays for', 'केका लागि')}
+        hint={t('The shares add up to the amount.', 'सबै हिस्सा जोड्दा यही रकम हुन्छ।')}
+      >
+        <ListBody list={lines} empty={t('Nothing.', 'केही छैन।')}>
           {(items) => (
-            <Table head={['Trip', 'Bus', 'Distance', 'Fare', 'Share']}>
+            <Table
+              numeric={[2, 3, 4]}
+              head={[
+                t('Trip', 'यात्रा'),
+                t('Bus', 'बस'),
+                t('Distance', 'दूरी'),
+                t('Fare', 'भाडा'),
+                t('Share', 'हिस्सा'),
+              ]}
+            >
               {items.map((line, index) => (
                 <tr key={`${line.tripId}-${index}`}>
                   <Cell className="whitespace-nowrap">
                     {area === 'admin' && line.tripId !== null ? (
-                      <Link to={`/admin/trips/${line.tripId}`} className="text-primary hover:underline">
+                      <TextLink to={`/admin/trips/${line.tripId}`}>
                         {dateTime(line.startedAt)}
-                      </Link>
+                      </TextLink>
                     ) : (
                       dateTime(line.startedAt)
                     )}
@@ -189,11 +214,11 @@ export function PayoutStatement({ area }: { area: Area }) {
                     <span className="md:block">{line.plate === null ? '—' : <Plate>{line.plate}</Plate>}</span>
                     <span className="block text-xs text-muted-foreground">{line.routeName}</span>
                   </Cell>
-                  <Cell className="tabular-nums">{km(line.distanceMetres)}</Cell>
-                  <Cell className="tabular-nums">
-                    {line.farePaisa === null ? '—' : rupees(line.farePaisa)}
+                  <Cell>{distance(line.distanceMetres)}</Cell>
+                  <Cell>
+                    {line.farePaisa === null ? '—' : money(line.farePaisa)}
                   </Cell>
-                  <Cell className="font-medium tabular-nums">{rupees(line.sharePaisa)}</Cell>
+                  <Cell className="font-bold">{money(line.sharePaisa)}</Cell>
                 </tr>
               ))}
             </Table>

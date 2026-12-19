@@ -1,13 +1,51 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ApiError, Page } from '../shared/api';
+import type { ApiError, ErrorCode, Page } from '../shared/api';
 import { supabase } from './auth/supabase';
+import { useLang } from './i18n/lang';
+import type { Lang } from './i18n/lang';
 
 /** A problem whose message can be shown to a person: the server's own words, or a page's. */
-export class ShownError extends Error {}
+export class ShownError extends Error {
+  readonly code: ErrorCode | undefined;
+
+  constructor(message: string, code?: ErrorCode) {
+    super(message);
+    this.code = code;
+  }
+}
+
+/** The server answers in English. These are the refusals a passenger or an owner can meet. */
+const IN_NEPALI: Partial<Record<ErrorCode, string>> = {
+  SERVER_ERROR: 'सर्भरमा समस्या आयो। फेरि प्रयास गर्नुहोस्।',
+  NOT_SIGNED_IN: 'पहिले साइन इन गर्नुहोस्।',
+  WRONG_ROLE: 'तपाईंको खाताबाट यो काम गर्न मिल्दैन।',
+  TOO_LARGE: 'एकै पटक पठाउन यो धेरै ठूलो भयो।',
+  TOO_MANY_TRIES: 'धेरै पटक प्रयास भयो। १५ मिनेटपछि फेरि प्रयास गर्नुहोस्।',
+  INVALID_CARD_ID: 'कार्ड नम्बर मिलेन। कार्डमा भएको पूरा नम्बर लेख्नुहोस्।',
+  INVALID_AMOUNT: 'यो रकम मिल्दैन। अर्को रकम लेख्नुहोस्।',
+  BALANCE_CAP_EXCEEDED: 'कार्डमा यति रकम अटाउँदैन। कम रकम लेख्नुहोस्।',
+  CARD_BLOCKED: 'यो कार्ड ब्लक छ, त्यसैले यसमा रकम थप्न मिल्दैन।',
+  CARD_TAKEN: 'यो कार्ड पहिलेदेखि प्रयोगमा छ। EkTap सँग यसको लिङ्क कोड माग्नुहोस्।',
+  UNKNOWN_CARD: 'यो कार्ड दर्ता भएको छैन।',
+  UNKNOWN_CARD_OR_CODE: 'कार्ड र कोड मिलेन, वा कोड पुरानो भयो। नयाँ कोड माग्नुहोस्।',
+  PROVIDER_NOT_AVAILABLE: 'यो तरिकाबाट अहिले भुक्तानी गर्न मिल्दैन।',
+  PROVIDER_UNREACHABLE: 'भुक्तानी सेवाले जवाफ दिएन। एकछिनपछि फेरि प्रयास गर्नुहोस्।',
+  INVALID_PHOTO: 'यो फोटो मिलेन। अर्को फोटो छान्नुहोस्।',
+  PHOTOS_NOT_AVAILABLE: 'अहिले फोटो राख्न सकिएन। एकछिनपछि फेरि प्रयास गर्नुहोस्।',
+  ALREADY_APPLIED: 'यो कार्डका लागि पहिले नै आवेदन दिइसकेको छ।',
+  PLATE_TAKEN: 'यो नम्बर प्लेटको गाडी पहिले नै छ।',
+  VEHICLE_RETIRED: 'यो गाडी हटाइसकिएको छ। चलाउन फेरि थप्नुहोस्।',
+  DRIVER_DISABLED: 'यो चालकलाई बन्द गरिएको छ, त्यसैले कोडले काम गर्दैन।',
+};
 
 /** What to show a person when a call failed. */
-export function errorText(error: unknown): string {
-  return error instanceof ShownError ? error.message : 'Could not reach the server.';
+export function errorText(error: unknown, lang: Lang = 'en'): string {
+  if (!(error instanceof ShownError)) {
+    return lang === 'ne'
+      ? 'सर्भरसँग सम्पर्क हुन सकेन। इन्टरनेट जाँच्नुहोस्।'
+      : 'Could not reach the server. Check your connection.';
+  }
+  return (lang === 'ne' && error.code && IN_NEPALI[error.code]) || error.message;
 }
 
 async function call(path: string, method: string, body?: unknown): Promise<Response> {
@@ -22,7 +60,7 @@ async function call(path: string, method: string, body?: unknown): Promise<Respo
   });
   if (!response.ok) {
     const refusal = (await response.json().catch(() => ({}))) as Partial<ApiError>;
-    throw new ShownError(refusal.message ?? 'Something went wrong. Try again.');
+    throw new ShownError(refusal.message ?? 'Something went wrong. Try again.', refusal.error ?? 'SERVER_ERROR');
   }
   return response;
 }
@@ -122,24 +160,28 @@ export function useList<T>(path: string): List<T> {
   };
 }
 
-/** Runs one change, shows its error if it fails, and reloads the page's data when it succeeds. */
-export function useAction(reload: () => Promise<void>) {
+/** What became of something a person did. */
+export type Result = { ok: boolean; text: string };
+
+/** Runs one change, reloads the page's data when it succeeds, and says how it went. */
+export function useAction(reload?: () => Promise<void>) {
+  const lang = useLang();
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState('');
+  const [result, setResult] = useState<Result | null>(null);
   async function run(action: () => Promise<unknown>, done = ''): Promise<boolean> {
     setBusy(true);
-    setMessage('');
+    setResult(null);
     try {
       await action();
-      await reload();
-      setMessage(done);
+      await reload?.();
+      if (done !== '') setResult({ ok: true, text: done });
       return true;
     } catch (error) {
-      setMessage(errorText(error));
+      setResult({ ok: false, text: errorText(error, lang) });
       return false;
     } finally {
       setBusy(false);
     }
   }
-  return { busy, message, run };
+  return { busy, result, run };
 }

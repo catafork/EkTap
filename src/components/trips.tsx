@@ -1,57 +1,131 @@
 import { Link } from 'react-router';
 import type { TripRecord } from '../../shared/api';
-import { Cell, Plate, Table, Tag } from '@/components/kit';
+import { Cell, Plate, Table, Tag, TextLink } from '@/components/kit';
 import type { Tone } from '@/components/kit';
 import { RideLine } from '@/components/RideLine';
-import { dateTime, rupees } from '@/format';
+import { useLocale } from '@/i18n/lang';
+import type { Lang } from '@/i18n/lang';
 
-const STATUS: Record<TripRecord['status'], [Tone, string]> = {
-  OPEN: ['info', 'On board'],
-  CLOSED: ['good', 'Completed'],
-  AUTO_CLOSED: ['warning', 'No tap-off'],
-  DISPUTED: ['bad', 'Under review'],
+const STATUS: Record<TripRecord['status'], [Tone, Record<Lang, string>]> = {
+  OPEN: ['info', { en: 'On board', ne: 'यात्रामा' }],
+  CLOSED: ['good', { en: 'Completed', ne: 'पूरा भयो' }],
+  AUTO_CLOSED: ['warning', { en: 'No tap-off', ne: 'ट्याप अफ भएन' }],
+  DISPUTED: ['bad', { en: 'Under review', ne: 'जाँच हुँदैछ' }],
 };
 
 export function TripStatus({ status }: { status: TripRecord['status'] }) {
+  const { lang } = useLocale();
   const [tone, label] = STATUS[status];
-  return <Tag tone={tone}>{label}</Tag>;
+  return <Tag tone={tone}>{label[lang]}</Tag>;
 }
 
-const money = (paisa: number | null) => (paisa === null ? '—' : rupees(paisa));
+type Props = { trips: TripRecord[]; link?: (id: string) => string };
 
-/** Trips with how each fare was shared. Give `link` where a trip has a page of its own. */
-export function TripTable({ trips, link }: { trips: TripRecord[]; link?: (id: string) => string }) {
+/** Each trip on three short lines, the fare first: for a screen without room for the table. */
+function TripRows({ trips, link }: Props) {
+  const { t, money, distance, dateTime } = useLocale();
   return (
-    <Table head={['Began', 'Bus', 'Driver', 'Ride', 'Status', 'Fare', 'Owner’s share', 'Driver’s share']}>
-      {trips.map((trip) => (
-        <tr key={trip.id}>
-          <Cell className="whitespace-nowrap">
+    <ul className="divide-y">
+      {trips.map((trip) => {
+        const row = (
+          <>
+            <span className="flex items-center justify-between gap-3">
+              <Plate>{trip.vehicle.plate}</Plate>
+              {trip.status !== 'CLOSED' && (
+                <span className="ml-auto">
+                  <TripStatus status={trip.status} />
+                </span>
+              )}
+              {trip.farePaisa !== null && (
+                <span className="font-display text-lg leading-6 font-bold tabular-nums">
+                  {money(trip.farePaisa)}
+                </span>
+              )}
+            </span>
+            <span className="mt-1 flex justify-between gap-3 text-sm text-muted-foreground">
+              <span className="min-w-0 truncate">
+                {dateTime(trip.startedAt)} · {trip.driver.name}
+              </span>
+              <span className="shrink-0 tabular-nums">{distance(trip.distanceMetres)}</span>
+            </span>
+            {trip.ownerPaisa !== null && trip.driverPaisa !== null && (
+              <span className="flex justify-between gap-3 text-sm text-muted-foreground tabular-nums">
+                <span>
+                  {t('Owner', 'मालिक')} {money(trip.ownerPaisa)}
+                </span>
+                <span>
+                  {t('Driver', 'चालक')} {money(trip.driverPaisa)}
+                </span>
+              </span>
+            )}
+          </>
+        );
+        return (
+          <li key={trip.id}>
             {link ? (
-              <Link to={link(trip.id)} className="font-medium text-primary hover:underline">
-                {dateTime(trip.startedAt)}
+              <Link to={link(trip.id)} className="block py-2.5 hover:bg-muted">
+                {row}
               </Link>
             ) : (
-              dateTime(trip.startedAt)
+              <div className="py-2.5">{row}</div>
             )}
-          </Cell>
-          <Cell>
-            <span className="md:block">
-              <Plate>{trip.vehicle.plate}</Plate>
-            </span>
-            <span className="text-xs text-muted-foreground max-md:hidden">{trip.route.name}</span>
-          </Cell>
-          <Cell>{trip.driver.name}</Cell>
-          <Cell>
-            <RideLine metres={trip.distanceMetres} />
-          </Cell>
-          <Cell>
-            <TripStatus status={trip.status} />
-          </Cell>
-          <Cell className="font-medium whitespace-nowrap tabular-nums">{money(trip.farePaisa)}</Cell>
-          <Cell className="whitespace-nowrap tabular-nums">{money(trip.ownerPaisa)}</Cell>
-          <Cell className="whitespace-nowrap tabular-nums">{money(trip.driverPaisa)}</Cell>
-        </tr>
-      ))}
-    </Table>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Trips with how each fare was shared. Give `link` where a trip has a page of its own. */
+export function TripTable({ trips, link }: Props) {
+  const { t, money, dateTime } = useLocale();
+  const sum = (paisa: number | null) => (paisa === null ? '—' : money(paisa));
+  return (
+    <div className="@container">
+      <div className="@4xl:hidden">
+        <TripRows trips={trips} link={link} />
+      </div>
+      <div className="@max-4xl:hidden">
+        <Table
+          numeric={[5, 6, 7]}
+          head={[
+            t('Began', 'सुरु'),
+            t('Bus', 'बस'),
+            t('Driver', 'चालक'),
+            t('Ride', 'दूरी'),
+            t('Status', 'अवस्था'),
+            t('Fare', 'भाडा'),
+            t('Owner’s share', 'मालिकको हिस्सा'),
+            t('Driver’s share', 'चालकको हिस्सा'),
+          ]}
+        >
+          {trips.map((trip) => (
+            <tr key={trip.id}>
+              <Cell className="whitespace-nowrap">
+                {link ? (
+                  <TextLink to={link(trip.id)}>{dateTime(trip.startedAt)}</TextLink>
+                ) : (
+                  dateTime(trip.startedAt)
+                )}
+              </Cell>
+              <Cell>
+                <Plate>{trip.vehicle.plate}</Plate>
+                <span className="mt-0.5 block text-xs text-muted-foreground">{trip.route.name}</span>
+              </Cell>
+              <Cell>{trip.driver.name}</Cell>
+              <Cell>
+                <RideLine metres={trip.distanceMetres} />
+              </Cell>
+              <Cell>
+                <TripStatus status={trip.status} />
+              </Cell>
+              <Cell className="font-bold whitespace-nowrap">{sum(trip.farePaisa)}</Cell>
+              <Cell className="whitespace-nowrap">{sum(trip.ownerPaisa)}</Cell>
+              <Cell className="whitespace-nowrap">{sum(trip.driverPaisa)}</Cell>
+            </tr>
+          ))}
+        </Table>
+      </div>
+    </div>
   );
 }

@@ -10,3 +10,5 @@ dev-dist/
 coverage/
 docs/SPEC.md
 .vercel
+DESIGN.md
+UI_PLAN.md

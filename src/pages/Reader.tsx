@@ -58,10 +58,10 @@ export function Reader() {
   const version = formatNumber(APP_VERSION.slice(1), lang);
 
   return (
-    <div className="grid gap-12 pt-6 lg:grid-cols-[1fr_1.2fr] lg:gap-20 lg:pt-10">
+    <div className="grid gap-10 pt-3 lg:grid-cols-[1fr_1.1fr] lg:gap-16 lg:pt-6">
       <title>{ne ? 'चालकका लागि · EkTap' : 'For drivers · EkTap'}</title>
-      <div className="space-y-6 lg:sticky lg:top-24 lg:self-start">
-        <h1 className="text-[clamp(2.5rem,8vw,4rem)] leading-none font-extrabold tracking-tight text-balance">
+      <div className="sign space-y-6 px-6 py-8 sm:p-10 lg:sticky lg:top-22 lg:self-start">
+        <h1 className="lettering-hero text-balance">
           {ne ? 'तपाईंको फोनले भाडा लिन्छ' : 'Your phone takes the fares'}
         </h1>
         <p className="max-w-md text-lg text-muted-foreground">
@@ -70,7 +70,7 @@ export function Reader() {
             : 'It measures the road, works out each fare, and keeps going all day without signal. Your share shows as you earn it.'}
         </p>
         <div>
-          <Button asChild size="lg" className="h-12 px-7 text-base md:h-12">
+          <Button asChild size="xl">
             <a href={APP_DOWNLOAD_URL}>
               <Download />
               {ne ? 'एप डाउनलोड गर्नुहोस्' : 'Download the app'}
@@ -88,9 +88,9 @@ export function Reader() {
         {steps.map(([title, text], index) => (
           <li key={title} className="relative flex gap-5 pb-10 last:pb-0">
             {index < steps.length - 1 && (
-              <span aria-hidden="true" className="absolute top-5 bottom-0 left-[1.0625rem] w-1.5 bg-accent" />
+              <span aria-hidden="true" className="absolute top-5 bottom-0 left-[1.1875rem] w-0.5 bg-foreground" />
             )}
-            <span className="z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-primary font-display text-lg font-bold text-primary-foreground">
+            <span className="z-10 flex size-10 shrink-0 items-center justify-center rounded-xl bg-foreground font-display text-xl font-extrabold text-background">
               {formatNumber(index + 1, lang)}
             </span>
             <div className="min-w-0 pt-1.5">

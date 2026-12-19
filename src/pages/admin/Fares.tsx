@@ -203,12 +203,12 @@ export function Fares() {
                       {table.slabs.map((slab) => (
                         <div key={slab.upToKm} className="flex justify-between py-2">
                           <dt>Up to {slab.upToKm} km</dt>
-                          <dd className="font-medium tabular-nums">{rupees(slab.farePaisa)}</dd>
+                          <dd className="font-semibold tabular-nums">{rupees(slab.farePaisa)}</dd>
                         </div>
                       ))}
                       <div className="flex justify-between py-2">
                         <dt>Longer</dt>
-                        <dd className="font-medium tabular-nums">{rupees(table.aboveTopSlabPaisa)}</dd>
+                        <dd className="font-semibold tabular-nums">{rupees(table.aboveTopSlabPaisa)}</dd>
                       </div>
                     </dl>
                   </Panel>

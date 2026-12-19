@@ -46,6 +46,8 @@ describe('RequireRole', () => {
     vi.mocked(fetchRole).mockResolvedValue('PASSENGER');
     expect(await openOwnerPage()).toContain('Your account cannot open this page.');
     expect(container.textContent).not.toContain('owner page');
+    expect(container.querySelector('a[href="/wallet"]')?.textContent).toBe('Go to My cards');
+    expect(container.textContent).toContain('Sign out');
   });
 
   it('sends a signed-out visitor to the login page', async () => {
@@ -56,5 +58,15 @@ describe('RequireRole', () => {
   it('stays closed when the role cannot be loaded', async () => {
     vi.mocked(fetchRole).mockRejectedValue(new Error('offline'));
     expect(await openOwnerPage()).toContain('Could not load your account');
+  });
+
+  it('loads the account again when asked to', async () => {
+    vi.mocked(fetchRole).mockRejectedValueOnce(new Error('offline')).mockResolvedValue('OWNER');
+    await openOwnerPage();
+    const again = [...container.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Try again',
+    );
+    await act(async () => again?.click());
+    expect(container.textContent).toContain('owner page');
   });
 });

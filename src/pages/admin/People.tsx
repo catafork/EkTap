@@ -39,7 +39,7 @@ export function People() {
             placeholder="Part of an email"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className="w-64"
+            className="w-64 max-w-full"
           />
         }
       >
@@ -48,7 +48,7 @@ export function People() {
             <Table head={['Email', 'Role', 'Since', '']}>
               {people.map((person) => (
                 <tr key={person.id}>
-                  <Cell className="font-medium break-all">
+                  <Cell className="font-semibold break-all">
                     {person.email ?? <span className="text-muted-foreground">Email unknown</span>}
                     {person.email !== null && person.email === me?.email && ' (you)'}
                   </Cell>

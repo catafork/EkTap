@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { RefreshCw } from 'lucide-react';
 import type { AdminTopUp, CheckPendingResponse } from '../../../shared/api';
 import { post, useAction, useList, withQuery } from '@/api';
@@ -9,11 +8,13 @@ import {
   Cell,
   ListBody,
   Notice,
+  Outcome,
   PageHeader,
   Panel,
   Select,
   Table,
   Tag,
+  TextLink,
 } from '@/components/kit';
 import type { Tone } from '@/components/kit';
 import { cardNumber, count, dateTime, rupees } from '@/format';
@@ -36,7 +37,7 @@ export function TopUps() {
   const [review, setReview] = useState('');
   const list = useList<AdminTopUp>(withQuery('/admin/topups', { review }));
   const [checked, setChecked] = useState<CheckPendingResponse | null>(null);
-  const { busy, message, run } = useAction(list.reload);
+  const { busy, result, run } = useAction(list.reload);
   return (
     <>
       <PageHeader
@@ -56,7 +57,7 @@ export function TopUps() {
         Money goes on a card only after the payment provider itself confirms it. To take cash, open the
         card.
       </PageHeader>
-      {message !== '' && <Notice tone="bad">{message}</Notice>}
+      <Outcome result={result} />
       {checked && (
         <Notice tone={checked.notAnswered > 0 ? 'warning' : 'good'}>
           Asked about {count(checked.checked, 'top-up')}: {checked.paid} paid, {checked.failed} not paid
@@ -78,17 +79,14 @@ export function TopUps() {
       >
         <ListBody list={list} empty={review ? 'Nothing to look at.' : 'None yet.'}>
           {(topUps) => (
-            <Table head={['When', 'Card', 'By', 'How', 'Amount', 'Status']}>
+            <Table numeric={[4]} head={['When', 'Card', 'By', 'How', 'Amount', 'Status']}>
               {topUps.map((topUp) => (
                 <tr key={topUp.id}>
                   <Cell className="whitespace-nowrap">{dateTime(topUp.createdAt)}</Cell>
                   <Cell className="whitespace-nowrap">
-                    <Link
-                      to={`/admin/cards/${topUp.cardUid}`}
-                      className="font-mono text-primary hover:underline"
-                    >
+                    <TextLink to={`/admin/cards/${topUp.cardUid}`} className="font-mono">
                       {cardNumber(topUp.cardUid)}
-                    </Link>
+                    </TextLink>
                   </Cell>
                   <Cell className="break-all text-muted-foreground">{topUp.createdByEmail ?? '—'}</Cell>
                   <Cell>
@@ -97,7 +95,7 @@ export function TopUps() {
                       {topUp.receiptNumber ?? topUp.providerReference}
                     </span>
                   </Cell>
-                  <Cell className="font-medium tabular-nums">{rupees(topUp.amountPaisa)}</Cell>
+                  <Cell className="font-bold">{rupees(topUp.amountPaisa)}</Cell>
                   <Cell>
                     <Tag tone={topUp.review ? 'warning' : STATUS[topUp.status][0]}>
                       {topUp.held ? 'On hold' : topUp.review ? 'Look at it' : STATUS[topUp.status][1]}

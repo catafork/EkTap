@@ -1,9 +1,11 @@
 import type { Tier } from '../../shared/cardRecord';
-import { cardNumber, lastDay, rupees, tierName } from '@/format';
+import { cardNumber } from '@/format';
+import { useLocale } from '@/i18n/lang';
 import { Logo } from '@/Logo';
 
+/** The map is drawn on the upper part of the card only, so that no line runs behind the figures. */
 const WIDTH = 340;
-const HEIGHT = 214;
+const HEIGHT = 104;
 
 /** Numbers from 0 to 1 that are always the same for the same card. */
 function numbersOf(uid: string): () => number {
@@ -22,7 +24,7 @@ function RouteArt({ uid }: { uid: string }) {
   const next = numbersOf(uid);
   const lines = [0, 1, 2].map((index) => {
     let x = -10;
-    let y = 40 + index * 55 + next() * 40;
+    let y = 18 + index * 28 + next() * 14;
     const points = [[x, y]];
     const stops: [number, number][] = [];
     while (x < WIDTH + 10) {
@@ -30,8 +32,8 @@ function RouteArt({ uid }: { uid: string }) {
       x += level;
       points.push([x, y]);
       stops.push([x - level / 2, y]);
-      const drop = (next() > 0.5 ? 1 : -1) * (18 + next() * 34);
-      const turned = y + drop < 14 || y + drop > HEIGHT - 14 ? -drop : drop;
+      const drop = (next() > 0.5 ? 1 : -1) * (12 + next() * 22);
+      const turned = y + drop < 10 || y + drop > HEIGHT - 10 ? -drop : drop;
       x += Math.abs(turned);
       y += turned;
       points.push([x, y]);
@@ -42,14 +44,14 @@ function RouteArt({ uid }: { uid: string }) {
     <svg
       viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
       preserveAspectRatio="xMidYMid slice"
-      className="absolute inset-0 size-full"
+      className="absolute inset-x-0 top-0 h-1/2 w-full"
       aria-hidden="true"
     >
       {lines.map(({ d, stops }, index) => (
-        <g key={index} opacity={[0.3, 0.18, 0.12][index]}>
+        <g key={index} opacity={[0.42, 0.26, 0.16][index]}>
           <path d={d} fill="none" stroke="white" strokeWidth="5" strokeLinejoin="round" />
           {stops.map(([x, y]) => (
-            <circle key={`${x}`} cx={x} cy={y} r="5.5" fill="#0a4d38" stroke="white" strokeWidth="3" />
+            <circle key={`${x}`} cx={x} cy={y} r="5.5" className="fill-sign" stroke="white" strokeWidth="3" />
           ))}
         </g>
       ))}
@@ -57,7 +59,7 @@ function RouteArt({ uid }: { uid: string }) {
   );
 }
 
-/** A card as it is to its holder: whose fare it gets, and what is on it. */
+/** A card as it is to its holder: a number plate with whose fare it gets, and what is on it. */
 export function CardFace({
   uid,
   tier,
@@ -71,28 +73,29 @@ export function CardFace({
   balancePaisa: number;
   blocked: boolean;
 }) {
+  const { t, money, lastDay, tierName } = useLocale();
   return (
-    <div
-      className={`relative isolate flex aspect-[1.586] w-full max-w-md flex-col justify-between overflow-hidden rounded-3xl p-5 text-white ${
-        blocked ? 'bg-[#4b5350]' : 'bg-[#0a5c42]'
-      }`}
-    >
-      <RouteArt uid={uid} />
+    <div className="sign flex aspect-[1.586] w-full max-w-md flex-col justify-between overflow-hidden p-5 sm:p-6">
+      {!blocked && <RouteArt uid={uid} />}
       <div className="relative flex items-start justify-between">
         <span className="flex items-center gap-2 font-display text-lg font-bold">
           <Logo tone="onBrand" className="size-7" />
           EkTap
         </span>
-        <span className="rounded-full bg-black/35 px-3 py-1 text-xs font-semibold">
-          {blocked ? 'Blocked' : tierName(tier)}
+        <span
+          className={`rounded-md px-2.5 py-1 text-xs font-bold ${
+            blocked ? 'bg-warning text-warning-foreground' : 'bg-white text-black'
+          }`}
+        >
+          {blocked ? t('Blocked', 'ब्लक') : tierName(tier)}
         </span>
       </div>
       <div className="relative">
-        <p className="font-display text-3xl font-bold tabular-nums">{rupees(balancePaisa)}</p>
-        <p className="mt-1 flex flex-wrap justify-between gap-x-4 text-sm text-white">
+        <p className="lettering-figure">{money(balancePaisa)}</p>
+        <p className="mt-2 flex flex-wrap justify-between gap-x-4 text-sm">
           <span className="font-mono tracking-wide">{cardNumber(uid)}</span>
           {(tier === 'STUDENT' || tier === 'SENIOR') && !blocked && (
-            <span>until {lastDay(tierExpiry)}</span>
+            <span>{t(`until ${lastDay(tierExpiry)}`, `${lastDay(tierExpiry)} सम्म`)}</span>
           )}
         </p>
       </div>

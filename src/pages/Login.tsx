@@ -108,7 +108,7 @@ export function Login() {
   const minLenText = formatNumber(PASSWORD_MIN_LENGTH, lang);
 
   return (
-    <div className="mx-auto max-w-sm space-y-6 py-10 sm:py-16">
+    <div className="mx-auto max-w-sm space-y-5 py-6 sm:py-14">
       <title>
         {isNew
           ? ne
@@ -118,7 +118,7 @@ export function Login() {
             ? 'साइन इन · EkTap'
             : 'Sign in · EkTap'}
       </title>
-      <h1 className="text-3xl font-bold tracking-tight">
+      <h1 className="sign lettering-title w-fit px-6 py-3.5 ne:py-2">
         {isNew ? (ne ? 'आफ्नो कार्ड लिनुहोस्' : 'Get your card') : ne ? 'फेरि स्वागत छ' : 'Welcome back'}
       </h1>
       <Segmented
@@ -164,14 +164,14 @@ export function Login() {
           />
           {ne ? 'पासवर्ड देखाउनुहोस्' : 'Show the password'}
         </label>
-        <Button type="submit" size="lg" disabled={busy} className="w-full md:h-11">
+        {problem !== '' && <Notice tone="bad">{problem}</Notice>}
+        <Button type="submit" size="lg" disabled={busy} className="w-full text-base md:h-11">
           {busy && <Loader2 className="animate-spin" />}
           {isNew ? (ne ? 'मेरो खाता बनाउनुहोस्' : 'Make my account') : ne ? 'साइन इन' : 'Sign in'}
         </Button>
       </form>
-      {problem !== '' && <Notice tone="bad">{problem}</Notice>}
       {sentTo !== '' && (
-        <Notice>
+        <Notice tone="good">
           {ne
             ? `हामीले ${sentTo} मा लिङ्क पठाएका छौं। त्यो खोलेर यहाँ साइन इन गर्नुहोस्।`
             : `We sent a link to ${sentTo}. Open it, and then sign in here.`}

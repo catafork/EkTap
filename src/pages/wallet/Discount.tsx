@@ -1,49 +1,78 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router';
-import { ShieldCheck } from 'lucide-react';
+import { Loader2, ShieldCheck } from 'lucide-react';
 import type { ApplyRequest, Verification, WalletCard } from '../../../shared/api';
 import { TIER_DISCOUNT_PERCENT } from '../../../shared/fares';
-import { listOf, post, useAction, useList, useLoad } from '@/api';
+import { listOf, post, ShownError, useAction, useList, useLoad } from '@/api';
 import { Button } from '@/components/Button';
-import { Field, ListBody, Notice, PageHeader, Panel, Select, Tag, textOf, TextInput } from '@/components/kit';
+import {
+  Field,
+  ListBody,
+  LoadFailed,
+  Notice,
+  Outcome,
+  PageHeader,
+  Panel,
+  Select,
+  Tag,
+  textOf,
+  TextInput,
+} from '@/components/kit';
 import type { Tone } from '@/components/kit';
-import { cardNumber, fullDate, lastDay, tierName } from '@/format';
+import { cardNumber } from '@/format';
+import { useLocale } from '@/i18n/lang';
+import type { Lang } from '@/i18n/lang';
 import { shrinkPhoto } from '@/photo';
 
-const STATUS: Record<Verification['status'], [Tone, string]> = {
-  PENDING: ['info', 'Waiting for a decision'],
-  APPROVED: ['good', 'Approved'],
-  REJECTED: ['bad', 'Not approved'],
+const STATUS: Record<Verification['status'], [Tone, Record<Lang, string>]> = {
+  PENDING: ['info', { en: 'Waiting for a decision', ne: 'निर्णय हुन बाँकी' }],
+  APPROVED: ['good', { en: 'Approved', ne: 'स्वीकृत' }],
+  REJECTED: ['bad', { en: 'Not approved', ne: 'स्वीकृत भएन' }],
 };
 
 const loadCards = () => listOf<WalletCard>('/wallet/cards');
 
 function Apply({ cards, reload }: { cards: WalletCard[]; reload: () => Promise<void> }) {
+  const { t, number } = useLocale();
   const [type, setType] = useState<ApplyRequest['type']>('STUDENT');
   const [preview, setPreview] = useState('');
-  const { busy, message, run } = useAction(reload);
+  const { busy, result, run } = useAction(reload);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const element = event.currentTarget;
     const form = new FormData(element);
-    const input: ApplyRequest = {
-      cardUid: textOf(form, 'cardUid'),
-      type,
-      institution: type === 'STUDENT' ? textOf(form, 'institution') : null,
-      idNumber: textOf(form, 'idNumber'),
-      photo: preview,
-    };
-    if (await run(() => post('/wallet/verifications', input), 'Sent. An admin will look at it.')) {
+    const sent = await run(
+      async () => {
+        // A file can be chosen and still be one that could not be read.
+        if (preview === '') {
+          throw new ShownError(
+            t('Choose another photo of your ID card first.', 'पहिले परिचयपत्रको अर्को फोटो छान्नुहोस्।'),
+          );
+        }
+        const input: ApplyRequest = {
+          cardUid: textOf(form, 'cardUid'),
+          type,
+          institution: type === 'STUDENT' ? textOf(form, 'institution') : null,
+          idNumber: textOf(form, 'idNumber'),
+          photo: preview,
+        };
+        await post('/wallet/verifications', input);
+      },
+      t('Sent. An admin will look at it.', 'पठाइयो। एडमिनले हेर्नेछन्।'),
+    );
+    if (sent) {
       element.reset();
       setPreview('');
     }
   }
 
+  const student = number(TIER_DISCOUNT_PERCENT.STUDENT);
+  const senior = number(TIER_DISCOUNT_PERCENT.SENIOR);
   return (
     <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2">
-      <Field label="Card">
+      <Field label={t('Card', 'कार्ड')}>
         <Select name="cardUid" required>
           {cards.map((card) => (
             <option key={card.uid} value={card.uid}>
@@ -52,27 +81,37 @@ function Apply({ cards, reload }: { cards: WalletCard[]; reload: () => Promise<v
           ))}
         </Select>
       </Field>
-      <Field label="I am a">
+      <Field label={t('I am a', 'म')}>
         <Select value={type} onChange={(event) => setType(event.target.value as ApplyRequest['type'])}>
-          <option value="STUDENT">Student ({TIER_DISCOUNT_PERCENT.STUDENT}% off)</option>
-          <option value="SENIOR">Senior citizen ({TIER_DISCOUNT_PERCENT.SENIOR}% off)</option>
+          <option value="STUDENT">
+            {t(`Student (${student}% off)`, `विद्यार्थी (${student}% छुट)`)}
+          </option>
+          <option value="SENIOR">
+            {t(`Senior citizen (${senior}% off)`, `ज्येष्ठ नागरिक (${senior}% छुट)`)}
+          </option>
         </Select>
       </Field>
       {type === 'STUDENT' && (
-        <Field label="School or college">
+        <Field label={t('School or college', 'विद्यालय वा कलेज')}>
           <TextInput name="institution" required maxLength={100} />
         </Field>
       )}
-      <Field label="ID number" hint="Only its last 4 characters are kept.">
+      <Field
+        label={t('ID number', 'परिचयपत्र नम्बर')}
+        hint={t('Only its last 4 characters are kept.', 'अन्तिम ४ अक्षर मात्र राखिन्छ।')}
+      >
         <TextInput name="idNumber" required minLength={5} maxLength={30} autoComplete="off" />
       </Field>
       <div className="sm:col-span-2">
-        <Field label="Photo of your ID card" hint="Everything on it should be easy to read.">
+        <Field
+          label={t('Photo of your ID card', 'परिचयपत्रको फोटो')}
+          hint={t('Everything on it should be easy to read.', 'त्यसमा भएको सबै कुरा सजिलै पढिनुपर्छ।')}
+        >
           <TextInput
             type="file"
             accept="image/*"
             required={preview === ''}
-            className="h-auto py-2 file:mr-3 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1 file:text-sm file:font-medium"
+            className="h-auto py-2 file:mr-3 file:rounded-md file:border-0 file:bg-accent file:px-3 file:py-1 file:text-sm file:font-semibold file:text-accent-foreground md:h-auto"
             onChange={(event) => {
               const file = event.target.files?.[0];
               setPreview('');
@@ -83,67 +122,89 @@ function Apply({ cards, reload }: { cards: WalletCard[]; reload: () => Promise<v
         {preview !== '' && (
           <img
             src={preview}
-            alt="The photo you chose"
+            alt={t('The photo you chose', 'तपाईंले छानेको फोटो')}
             className="mt-3 max-h-56 rounded-xl border object-contain"
           />
         )}
       </div>
-      <div className="flex flex-wrap items-center gap-4 sm:col-span-2">
-        <Button type="submit" size="lg" disabled={busy || preview === ''}>
-          Apply
+      <div className="space-y-3 sm:col-span-2">
+        <Outcome result={result} />
+        <Button type="submit" size="lg" disabled={busy} className="max-sm:w-full">
+          {busy && <Loader2 className="animate-spin" />}
+          {t('Apply', 'आवेदन दिनुहोस्')}
         </Button>
-        <span role="status" className="text-sm text-muted-foreground">
-          {message}
-        </span>
+        <p className="flex gap-2 text-sm text-muted-foreground">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0" />
+          {t(
+            'Your photo is stored privately and deleted as soon as an admin has decided.',
+            'तपाईंको फोटो गोप्य राखिन्छ, र एडमिनले निर्णय गर्नेबित्तिकै मेटिन्छ।',
+          )}
+        </p>
       </div>
-      <p className="flex gap-2 text-sm text-muted-foreground sm:col-span-2">
-        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent-foreground" />
-        Your photo is stored privately and deleted as soon as an admin has decided.
-      </p>
     </form>
   );
 }
 
 export function Discount() {
-  const { data: cards } = useLoad(loadCards);
+  const { lang, t, fullDate, lastDay, tierName } = useLocale();
+  const { data: cards, failed, reload: reloadCards } = useLoad(loadCards);
   const list = useList<Verification>('/wallet/verifications');
   const usable = (cards ?? []).filter((card) => card.status === 'ACTIVE');
   return (
     <>
-      <PageHeader title="Student and senior fares">
-        Show your ID once, and every ride on that card is cheaper.
+      <PageHeader title={t('Student and senior fares', 'विद्यार्थी र ज्येष्ठ नागरिक भाडा')}>
+        {t(
+          'Show your ID once, and every ride on that card is cheaper.',
+          'एक पटक परिचयपत्र देखाउनुहोस्, त्यसपछि त्यो कार्डका सबै यात्रा सस्तो हुन्छन्।',
+        )}
       </PageHeader>
-      <Panel title="Apply">
-        {cards !== null && usable.length === 0 ? (
+      <Panel title={t('Apply', 'आवेदन')}>
+        {cards === null ? (
+          failed ? (
+            <LoadFailed onRetry={() => void reloadCards()} />
+          ) : (
+            <div className="h-72 animate-pulse rounded-xl bg-muted" />
+          )
+        ) : usable.length === 0 ? (
           <Notice>
-            Add a card first, under <Link to="/wallet" className="font-medium underline">My cards</Link>.
+            {t('Add a card first, under', 'पहिले कार्ड थप्नुहोस्:')}{' '}
+            <Link to="/wallet" className="font-bold underline underline-offset-4">
+              {t('My cards', 'मेरा कार्डहरू')}
+            </Link>
           </Notice>
         ) : (
           <Apply cards={usable} reload={list.reload} />
         )}
       </Panel>
-      <Panel title="Your applications">
-        <ListBody list={list} empty="None yet.">
+      <Panel title={t('Your applications', 'तपाईंका आवेदन')}>
+        <ListBody
+          list={list}
+          empty={t(
+            'None yet. The decision shows here once you have applied.',
+            'अहिलेसम्म छैन। आवेदन दिएपछि निर्णय यहाँ देखिन्छ।',
+          )}
+        >
           {(items) => (
-            <ul className="divide-y divide-border/60">
+            <ul className="divide-y">
               {items.map((item) => (
                 <li key={item.id} className="flex flex-wrap items-start justify-between gap-3 py-3.5">
                   <div>
-                    <p className="font-medium">
+                    <p className="font-semibold">
                       {tierName(item.type)}
                       {item.institution && `, ${item.institution}`}
                     </p>
                     <p className="text-sm text-muted-foreground">
-                      <span className="font-mono">{cardNumber(item.cardUid)}</span> · ID ending{' '}
-                      {item.idLast4} · sent {fullDate(item.createdAt)}
+                      <span className="font-mono">{cardNumber(item.cardUid)}</span> ·{' '}
+                      {t(`ID ending ${item.idLast4}`, `परिचयपत्रको अन्त्य ${item.idLast4}`)} ·{' '}
+                      {t(`sent ${fullDate(item.createdAt)}`, `${fullDate(item.createdAt)} मा पठाइएको`)}
                     </p>
                     {item.rejectReason && <p className="mt-1 text-sm">{item.rejectReason}</p>}
                   </div>
                   <div className="text-right">
-                    <Tag tone={STATUS[item.status][0]}>{STATUS[item.status][1]}</Tag>
+                    <Tag tone={STATUS[item.status][0]}>{STATUS[item.status][1][lang]}</Tag>
                     {item.tierExpiry && (
                       <p className="mt-1 text-sm text-muted-foreground">
-                        until {lastDay(item.tierExpiry)}
+                        {t(`until ${lastDay(item.tierExpiry)}`, `${lastDay(item.tierExpiry)} सम्म`)}
                       </p>
                     )}
                   </div>

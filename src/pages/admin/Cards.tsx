@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate } from 'react-router';
 import { Plus } from 'lucide-react';
 import type { AdminCard, CardReplacement, UnknownCard } from '../../../shared/api';
 import { TIERS } from '../../../shared/cardRecord';
@@ -17,6 +17,7 @@ import {
   Table,
   Tag,
   TextInput,
+  TextLink,
   textOf,
 } from '@/components/kit';
 import { cardNumber, dateTime, paisaFrom, rupees, tierName } from '@/format';
@@ -76,22 +77,19 @@ function AllCards() {
           placeholder="Any part of a card number"
           value={search}
           onChange={(event) => setSearch(event.target.value)}
-          className="w-72 font-mono uppercase placeholder:font-sans placeholder:normal-case"
+          className="w-72 max-w-full font-mono uppercase placeholder:font-sans placeholder:normal-case"
         />
       }
     >
       <ListBody list={list} empty="No cards.">
         {(cards) => (
-          <Table head={['Card', 'Type', 'Passenger', 'Status', 'Balance']}>
+          <Table numeric={[4]} head={['Card', 'Type', 'Passenger', 'Status', 'Balance']}>
             {cards.map((card) => (
               <tr key={card.uid}>
                 <Cell className="whitespace-nowrap">
-                  <Link
-                    to={`/admin/cards/${card.uid}`}
-                    className="font-mono font-medium text-primary hover:underline"
-                  >
+                  <TextLink to={`/admin/cards/${card.uid}`} className="font-mono">
                     {cardNumber(card.uid)}
-                  </Link>
+                  </TextLink>
                 </Cell>
                 <Cell>{tierName(card.tier)}</Cell>
                 <Cell className="text-muted-foreground">{card.linked ? 'Linked' : '—'}</Cell>
@@ -100,9 +98,7 @@ function AllCards() {
                     {card.status === 'ACTIVE' ? 'Active' : 'Blocked'}
                   </Tag>
                 </Cell>
-                <Cell
-                  className={`font-medium tabular-nums ${card.balancePaisa < 0 ? 'text-destructive' : ''}`}
-                >
+                <Cell className={`font-bold ${card.balancePaisa < 0 ? 'text-destructive' : ''}`}>
                   {rupees(card.balancePaisa)}
                 </Cell>
               </tr>
@@ -120,11 +116,11 @@ function UnknownCards() {
     <Panel title="Tapped but not registered" hint="Nobody was charged for these. The latest first.">
       <ListBody list={list} empty="None.">
         {(cards) => (
-          <Table head={['Card', 'Seen', 'Last seen', '']}>
+          <Table numeric={[1]} head={['Card', 'Seen', 'Last seen', '']}>
             {cards.map((card) => (
               <tr key={card.uid}>
                 <Cell className="font-mono whitespace-nowrap">{cardNumber(card.uid)}</Cell>
-                <Cell className="tabular-nums">{card.timesSeen}×</Cell>
+                <Cell>{card.timesSeen}×</Cell>
                 <Cell className="whitespace-nowrap">{dateTime(card.lastSeenAt)}</Cell>
                 <Cell className="text-right">
                   <Register uid={card.uid} trigger={<Button variant="outline">Register</Button>} />
@@ -152,9 +148,9 @@ function LostCards() {
               <tr key={item.id}>
                 {[item.oldUid, item.newUid].map((uid) => (
                   <Cell key={uid} className="whitespace-nowrap">
-                    <Link to={`/admin/cards/${uid}`} className="font-mono text-primary hover:underline">
+                    <TextLink to={`/admin/cards/${uid}`} className="font-mono">
                       {cardNumber(uid)}
-                    </Link>
+                    </TextLink>
                   </Cell>
                 ))}
                 <Cell className="whitespace-nowrap">{dateTime(item.createdAt)}</Cell>

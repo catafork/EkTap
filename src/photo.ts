@@ -14,7 +14,10 @@ export async function shrinkPhoto(file: File): Promise<string> {
   try {
     picture = await createImageBitmap(file);
   } catch {
-    throw new ShownError('That file is not a photo this browser can open. Use a JPEG or PNG.');
+    throw new ShownError(
+      'That file is not a photo this browser can open. Use a JPEG or PNG.',
+      'INVALID_PHOTO',
+    );
   }
   const scale = Math.min(1, LONGEST_SIDE / Math.max(picture.width, picture.height));
   const canvas = document.createElement('canvas');

@@ -7,6 +7,7 @@ import { Button } from '@/components/Button';
 import { SeverityTag } from '@/components/severity';
 import {
   ActionDialog,
+  Board,
   Empty,
   LoadFailed,
   Loading,
@@ -30,7 +31,16 @@ function jobReport(result: DailyJobResponse): string {
 
 const owed = (rows: { owedPaisa: number }[]) => rows.reduce((sum, row) => sum + row.owedPaisa, 0);
 
-export function Overview({ waiting }: { waiting: Waiting | null }) {
+export function Overview({
+  waiting,
+  failed: waitingFailed,
+  onRetry,
+}: {
+  waiting: Waiting | null;
+  /** What waits for someone could not be counted. */
+  failed: boolean;
+  onRetry: () => void;
+}) {
   const { data, failed, reload } = useApi<ClearingResponse>('/admin/clearing?limit=1');
   const [job, setJob] = useState<DailyJobResponse | null>(null);
   if (data === null) return failed ? <LoadFailed onRetry={() => void reload()} /> : <Loading />;
@@ -95,18 +105,23 @@ export function Overview({ waiting }: { waiting: Waiting | null }) {
         </Notice>
       )}
 
-      <Panel
-        title={`EkTap holds ${rupees(held.reduce((sum, [, paisa]) => sum + paisa, 0))}`}
-        hint={ledger.balanced ? 'It belongs to these people, and the ledger adds up.' : undefined}
-      >
+      {waiting === null && waitingFailed && (
+        <LoadFailed what="Could not count what needs a person." onRetry={onRetry} />
+      )}
+
+      <Board label="EkTap holds" value={rupees(held.reduce((sum, [, paisa]) => sum + paisa, 0))}>
+        {ledger.balanced && <p>It belongs to the people below, and the ledger adds up.</p>}
+      </Board>
+
+      <Panel title="Whose it is">
         <dl className="space-y-4">
           {held.map(([label, paisa]) => (
             <div key={label} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[12rem_1fr_7rem]">
               <dt>{label}</dt>
-              <dd className="text-right font-semibold tabular-nums sm:order-last">{rupees(paisa)}</dd>
-              <dd aria-hidden="true" className="col-span-2 h-2.5 overflow-hidden rounded-full bg-secondary sm:col-span-1">
+              <dd className="text-right font-bold tabular-nums sm:order-last">{rupees(paisa)}</dd>
+              <dd aria-hidden="true" className="col-span-2 h-2.5 overflow-hidden rounded-md bg-secondary sm:col-span-1">
                 <div
-                  className="h-full rounded-full bg-primary"
+                  className="h-full rounded-md bg-foreground"
                   style={{ width: `${largest === 0 ? 0 : (Math.max(0, paisa) / largest) * 100}%` }}
                 />
               </dd>
@@ -120,10 +135,10 @@ export function Overview({ waiting }: { waiting: Waiting | null }) {
           <ul className="divide-y divide-border/60">
             {todo.map(({ to, icon: Icon, label, number }) => (
               <li key={to}>
-                <Link to={to} className="flex items-center gap-3 py-3.5 hover:text-primary">
+                <Link to={to} className="flex min-h-11 items-center gap-3 py-3 hover:text-primary">
                   <Icon className="size-5 text-muted-foreground" />
-                  <span className="flex-1 font-medium">{label}</span>
-                  <span className="text-lg font-semibold tabular-nums">{number ?? '…'}</span>
+                  <span className="flex-1 font-semibold">{label}</span>
+                  <span className="text-lg font-semibold tabular-nums">{number ?? (waitingFailed ? '?' : '…')}</span>
                   <ChevronRight className="size-4 text-muted-foreground" />
                 </Link>
               </li>
@@ -131,7 +146,9 @@ export function Overview({ waiting }: { waiting: Waiting | null }) {
           </ul>
         </Panel>
         <Panel title="Latest anomalies">
-          {waiting === null || waiting.anomalies.length === 0 ? (
+          {waiting === null ? (
+            <Empty>{waitingFailed ? 'Not loaded.' : 'Loading…'}</Empty>
+          ) : waiting.anomalies.length === 0 ? (
             <Empty>Nothing unusual.</Empty>
           ) : (
             <ul className="divide-y divide-border/60">

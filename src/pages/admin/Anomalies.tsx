@@ -6,7 +6,20 @@ import type { Anomaly, AnomalyKind } from '../../../shared/api';
 import { post, useList, withQuery } from '@/api';
 import { Button } from '@/components/Button';
 import { SeverityTag } from '@/components/severity';
-import { ActionDialog, Field, ListBody, PageHeader, Panel, Plate, Select, Tag, textOf, TextInput } from '@/components/kit';
+import {
+  ActionDialog,
+  Field,
+  Filters,
+  ListBody,
+  PageHeader,
+  Panel,
+  Plate,
+  Select,
+  Tag,
+  textOf,
+  TextInput,
+  TextLink,
+} from '@/components/kit';
 import { cardNumber, count, dateTime, rupees } from '@/format';
 
 const KINDS: Record<AnomalyKind, string> = {
@@ -19,7 +32,7 @@ const KINDS: Record<AnomalyKind, string> = {
   REJECTED_TAP: 'Tap that could not be used',
 };
 
-/** What usually settles each kind, so that it stands out. The others only need a look. */
+/** What usually settles each kind. It comes first and is filled. The others only need a look. */
 const USUAL: Partial<Record<AnomalyKind, 'card' | 'phone'>> = {
   CARD_IN_TWO_PLACES: 'card',
   BALANCE_FAR_BELOW: 'card',
@@ -28,6 +41,27 @@ const USUAL: Partial<Record<AnomalyKind, 'card' | 'phone'>> = {
 
 const map = (lat: number, lng: number) =>
   `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=14/${lat}/${lng}`;
+
+/** What a phone sent, in words. It can be anything at all, so each part is looked at first. */
+function sentRows(event: string): [string, ReactNode][] {
+  let tap: Record<string, unknown>;
+  try {
+    tap = Object(JSON.parse(event)) as Record<string, unknown>;
+  } catch {
+    return [];
+  }
+  const { type, cardUid, deviceTs, odometerKm } = tap;
+  const rows: [string, ReactNode][] = [];
+  if (type === 'ON' || type === 'OFF') rows.push(['Tap', type === 'ON' ? 'Tapped on' : 'Tapped off']);
+  if (typeof cardUid === 'string') {
+    rows.push(['Card', <span className="font-mono break-all">{cardNumber(cardUid)}</span>]);
+  }
+  if (typeof deviceTs === 'string' && !Number.isNaN(Date.parse(deviceTs))) {
+    rows.push(['The phone said', dateTime(deviceTs)]);
+  }
+  if (typeof odometerKm === 'number') rows.push(['Odometer', `${odometerKm} km`]);
+  return rows;
+}
 
 /** The facts behind a flag. What is in `evidence` depends on the kind: see docs/API.md. */
 function Evidence({ anomaly }: { anomaly: Anomaly }) {
@@ -71,9 +105,7 @@ function Evidence({ anomaly }: { anomaly: Anomaly }) {
       [
         'Trip',
         evidence.tripId && (
-          <Link to={`/admin/trips/${evidence.tripId}`} className="text-primary hover:underline">
-            Open it
-          </Link>
+          <TextLink to={`/admin/trips/${evidence.tripId}`}>Open it</TextLink>
         ),
       ],
     ],
@@ -92,7 +124,14 @@ function Evidence({ anomaly }: { anomaly: Anomaly }) {
       evidence.runs.map((run) => [dateTime(run.endedAt), count(run.riders, 'rider')]),
     REJECTED_TAP: (): [string, ReactNode][] => [
       ['Why', evidence.reason],
-      ['What was sent', <code className="text-xs break-all">{evidence.event}</code>],
+      ...sentRows(evidence.event),
+      [
+        'What was sent',
+        <details>
+          <summary className="font-semibold text-primary">Show it as it came</summary>
+          <code className="text-xs break-all">{evidence.event}</code>
+        </details>,
+      ],
     ],
   }[anomaly.kind]();
   return (
@@ -113,6 +152,7 @@ function Action({
   description,
   danger = false,
   isUsual = false,
+  isOnlyLook = false,
   onSubmit,
 }: {
   label: string;
@@ -120,11 +160,15 @@ function Action({
   description: string;
   danger?: boolean;
   isUsual?: boolean;
+  /** Nothing else is expected for this kind. */
+  isOnlyLook?: boolean;
   onSubmit: (note: string) => Promise<void>;
 }) {
   return (
     <ActionDialog
-      trigger={<Button variant={isUsual ? 'destructive' : 'secondary'}>{label}</Button>}
+      trigger={
+        <Button variant={isUsual ? 'danger' : isOnlyLook ? 'outline' : 'ghost'}>{label}</Button>
+      }
       title={title}
       description={description}
       submit={label}
@@ -144,18 +188,28 @@ function AnomalyItem({ anomaly, reload }: { anomaly: Anomaly; reload: () => Prom
     await post(`/admin/anomalies/${anomaly.id}/${action}`, { note });
     await reload();
   };
+  const isOnlyLook = USUAL[anomaly.kind] === undefined;
+  const dismiss = (
+    <Action
+      label="Dismiss"
+      isOnlyLook={isOnlyLook}
+      title="Nothing is wrong?"
+      description="Closes the flag. Nothing else changes."
+      onSubmit={act('dismiss')}
+    />
+  );
   return (
     <li className="space-y-3 py-5 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-center gap-2">
         <SeverityTag severity={anomaly.severity} />
-        <span className="text-sm font-medium">{KINDS[anomaly.kind]}</span>
+        <span className="text-sm font-semibold">{KINDS[anomaly.kind]}</span>
         <span className="ml-auto text-xs text-muted-foreground">{dateTime(anomaly.createdAt)}</span>
       </div>
       <p>{anomaly.summary}</p>
       <Evidence anomaly={anomaly} />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
         {card && (
-          <Link to={`/admin/cards/${card.uid}`} className="flex items-center gap-1.5 hover:text-primary">
+          <Link to={`/admin/cards/${card.uid}`} className="flex min-h-11 items-center gap-1.5 hover:text-primary md:min-h-7">
             <CreditCard className="size-4" />
             <span className="font-mono">{cardNumber(card.uid)}</span>
             {card.status === 'BLOCKED' && <Tag tone="bad">Blocked</Tag>}
@@ -171,12 +225,7 @@ function AnomalyItem({ anomaly, reload }: { anomaly: Anomaly; reload: () => Prom
       </div>
       {anomaly.status === 'OPEN' ? (
         <div className="flex flex-wrap gap-2">
-          <Action
-            label="Dismiss"
-            title="Nothing is wrong?"
-            description="Closes the flag. Nothing else changes."
-            onSubmit={act('dismiss')}
-          />
+          {isOnlyLook ? dismiss : null}
           {card?.status === 'ACTIVE' && (
             <Action
               label="Block the card"
@@ -197,6 +246,7 @@ function AnomalyItem({ anomaly, reload }: { anomaly: Anomaly; reload: () => Prom
               onSubmit={act('revoke-phone')}
             />
           )}
+          {isOnlyLook ? null : dismiss}
         </div>
       ) : (
         <p className="text-sm text-muted-foreground">
@@ -221,7 +271,10 @@ export function Anomalies() {
         itself: you decide.
       </PageHeader>
       <Panel>
-        <div className="mb-5 grid gap-3 sm:grid-cols-3">
+        <Filters
+          inUse={[status !== 'OPEN', kind !== '', severity !== ''].filter(Boolean).length}
+          className="sm:grid-cols-3"
+        >
           <Field label="Status">
             <Select value={status} onChange={(event) => setStatus(event.target.value)}>
               <option value="OPEN">Open</option>
@@ -248,7 +301,7 @@ export function Anomalies() {
               <option value="LOW">Minor</option>
             </Select>
           </Field>
-        </div>
+        </Filters>
         <ListBody list={list} empty="Nothing here.">
           {(items) => (
             <ul className="divide-y divide-border/60">

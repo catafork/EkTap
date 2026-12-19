@@ -27,7 +27,7 @@ function mockColorScheme(prefersDark: boolean) {
 beforeEach(() => {
   localStorage.clear();
   delete document.documentElement.dataset.theme;
-  document.head.innerHTML = '<meta name="theme-color" content="#f2f5f3" />';
+  document.head.innerHTML = '<meta name="theme-color" content="#f0f1f1" />';
   mockColorScheme(false);
   container = document.createElement('div');
   document.body.appendChild(container);
@@ -51,7 +51,7 @@ describe('ThemeToggle', () => {
     expect(button?.getAttribute('aria-pressed')).toBe('true');
     expect(button?.getAttribute('aria-label')).toBe('Switch to light mode');
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe(
-      '#090e0c',
+      '#121413',
     );
   });
 
@@ -80,7 +80,7 @@ describe('ThemeToggle', () => {
     expect(button.getAttribute('aria-pressed')).toBe('true');
     expect(button.getAttribute('aria-label')).toBe('Switch to light mode');
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe(
-      '#090e0c',
+      '#121413',
     );
 
     await act(async () => {
@@ -89,7 +89,7 @@ describe('ThemeToggle', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
     expect(localStorage.getItem(THEME_STORAGE_KEY)).toBe('light');
     expect(document.querySelector('meta[name="theme-color"]')?.getAttribute('content')).toBe(
-      '#f2f5f3',
+      '#f0f1f1',
     );
   });
 

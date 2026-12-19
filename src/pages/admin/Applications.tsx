@@ -44,7 +44,7 @@ function Application({ item, reload }: { item: AdminVerification; reload: () => 
     <li className="space-y-3 py-5 first:pt-0 last:pb-0">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="font-medium">
+          <p className="font-semibold">
             {tierName(item.type)}
             {item.institution && `, ${item.institution}`}
           </p>

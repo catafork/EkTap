@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowLeft } from 'lucide-react';
+import { useNavigate, useParams } from 'react-router';
 import type {
   AdminCard,
   AdminTopUp,
@@ -14,6 +13,8 @@ import { api, post, useApi, useList } from '@/api';
 import { Button } from '@/components/Button';
 import {
   ActionDialog,
+  BackLink,
+  Board,
   Field,
   ListBody,
   LoadFailed,
@@ -22,8 +23,6 @@ import {
   PageHeader,
   Panel,
   Select,
-  Stat,
-  Stats,
   Tag,
   TextInput,
   textOf,
@@ -51,13 +50,7 @@ export function CardDetail() {
 
   return (
     <>
-      <Link
-        to="/admin/cards"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" />
-        All cards
-      </Link>
+      <BackLink to="/admin/cards">All cards</BackLink>
       <PageHeader
         title={cardNumber(card.uid)}
         actions={
@@ -94,19 +87,16 @@ export function CardDetail() {
           the passenger. It works once, until {dateTime(claim.expiresAt)}, and is not shown again.
         </Notice>
       )}
-      <Stats>
-        <Stat label="Balance" value={rupees(card.balancePaisa)} />
-        <Stat
-          label="Type"
-          value={tierName(card.tier)}
-          note={card.tier === 'REGULAR' ? undefined : `until ${lastDay(card.tierExpiry)}, then Regular`}
-        />
-        <Stat
-          label="Status"
-          value={<Tag tone={isBlocked ? 'bad' : 'good'}>{isBlocked ? 'Blocked' : 'Active'}</Tag>}
-          note={card.statusReason}
-        />
-      </Stats>
+      <Board label="Balance" value={rupees(card.balancePaisa)}>
+        <p>
+          {tierName(card.tier)}
+          {card.tier !== 'REGULAR' && ` until ${lastDay(card.tierExpiry)}, then Regular`}
+        </p>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Tag tone={isBlocked ? 'bad' : 'good'}>{isBlocked ? 'Blocked' : 'Active'}</Tag>
+          {card.statusReason}
+        </p>
+      </Board>
 
       <Panel title="What you can do">
         <div className="flex flex-wrap gap-2">

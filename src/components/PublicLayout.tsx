@@ -5,61 +5,57 @@ import { AccountMenu } from '@/components/AreaLayout';
 import { Button } from '@/components/Button';
 import { LanguageToggle } from '@/components/LanguageToggle';
 import { ThemeToggle } from '@/components/ThemeToggle';
-import { useLang } from '@/i18n/lang';
+import { useLocale } from '@/i18n/lang';
+import type { Lang } from '@/i18n/lang';
 import { Logo } from '@/Logo';
 
 /** Each role's own pages. */
-export const HOME: Record<Role, { path: string; label: string }> = {
-  PASSENGER: { path: '/wallet', label: 'My cards' },
-  OWNER: { path: '/owner', label: 'My buses' },
-  ADMIN: { path: '/admin', label: 'Admin' },
+export const HOME: Record<Role, { path: string; label: Record<Lang, string> }> = {
+  PASSENGER: { path: '/wallet', label: { en: 'My cards', ne: 'मेरा कार्डहरू' } },
+  OWNER: { path: '/owner', label: { en: 'My buses', ne: 'मेरा बसहरू' } },
+  ADMIN: { path: '/admin', label: { en: 'Admin', ne: 'एडमिन' } },
 };
 
-const ROLE_LABELS_NE: Record<Role, string> = {
-  PASSENGER: 'मेरा कार्डहरू',
-  OWNER: 'मेरा बसहरू',
-  ADMIN: 'एडमिन',
-};
-
-export function roleHomeLabel(role: Role, lang: 'en' | 'ne'): string {
-  return lang === 'ne' ? ROLE_LABELS_NE[role] : HOME[role].label;
-}
+const FOOTER_LINK = 'inline-flex min-h-11 items-center font-medium hover:text-foreground';
 
 /** The pages anyone can open. */
 export function PublicLayout() {
   const account = useAccount();
-  const lang = useLang();
-  const ne = lang === 'ne';
+  const { lang, t } = useLocale();
   return (
     <>
       <header className="bar-glass sticky top-0 z-40">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-1.5 px-4 sm:gap-2 sm:px-8">
-          <Link to="/" className="mr-auto flex items-center gap-2.5 font-display text-xl font-bold">
+          <Link
+            to="/"
+            aria-label="EkTap"
+            className="mr-auto flex min-h-11 items-center gap-2.5 font-display text-xl font-bold"
+          >
             <Logo className="size-8" />
-            EkTap
+            <span className="max-[25rem]:hidden">EkTap</span>
           </Link>
           <NavLink
             to="/reader"
-            className="flex h-11 items-center rounded-full px-4 text-sm font-medium hover:bg-secondary max-sm:hidden"
+            className="flex h-11 items-center rounded-xl px-4 text-sm font-semibold hover:bg-secondary max-sm:hidden"
           >
-            {ne ? 'चालकका लागि' : 'For drivers'}
+            {t('For drivers', 'चालकका लागि')}
           </NavLink>
           <LanguageToggle />
-          <ThemeToggle />
+          <ThemeToggle className="max-sm:hidden" />
           {account === null && (
             <>
-              <Button asChild variant="ghost" className="max-sm:hidden">
-                <Link to="/login">{ne ? 'साइन इन' : 'Sign in'}</Link>
+              <Button asChild variant="ghost" className="max-sm:px-2.5">
+                <Link to="/login">{t('Sign in', 'साइन इन')}</Link>
               </Button>
               <Button asChild>
-                <Link to="/login?mode=signup">{ne ? 'कार्ड लिनुहोस्' : 'Get a card'}</Link>
+                <Link to="/login?mode=signup">{t('Get a card', 'कार्ड लिनुहोस्')}</Link>
               </Button>
             </>
           )}
           {account && (
             <>
               <Button asChild variant="outline">
-                <Link to={HOME[account.role].path}>{roleHomeLabel(account.role, lang)}</Link>
+                <Link to={HOME[account.role].path}>{HOME[account.role].label[lang]}</Link>
               </Button>
               <AccountMenu />
             </>
@@ -69,14 +65,17 @@ export function PublicLayout() {
       <main className="mx-auto max-w-6xl px-4 pb-16 sm:px-8">
         <Outlet />
       </main>
-      <footer className="mx-auto flex max-w-6xl flex-wrap gap-x-6 gap-y-2 border-t px-4 py-8 text-sm text-muted-foreground sm:px-8">
-        <span className="mr-auto">{ne ? 'EkTap। एक भनेको एउटा हो।' : 'EkTap. एक means one.'}</span>
-        <Link to="/reader" className="hover:text-foreground">
-          {ne ? 'चालकका लागि' : 'For drivers'}
+      <footer className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-6 border-t px-4 py-6 text-sm text-muted-foreground sm:px-8">
+        <span className="mr-auto py-2">
+          {t('EkTap. एक means one.', 'EkTap। एक भनेको एउटा हो।')}
+        </span>
+        <Link to="/reader" className={FOOTER_LINK}>
+          {t('For drivers', 'चालकका लागि')}
         </Link>
-        <Link to="/login" className="hover:text-foreground">
-          {ne ? 'साइन इन' : 'Sign in'}
+        <Link to="/login" className={FOOTER_LINK}>
+          {t('Sign in', 'साइन इन')}
         </Link>
+        <ThemeToggle className="sm:hidden" />
       </footer>
     </>
   );

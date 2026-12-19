@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
-    <meta name="theme-color" content="#f2f5f3" />
+    <meta name="theme-color" content="#f0f1f1" />
     <script>
       (function () {
         try {
@@ -14,7 +14,7 @@
           }
           document.documentElement.dataset.theme = t;
           var meta = document.querySelector('meta[name="theme-color"]');
-          if (meta) meta.setAttribute('content', t === 'dark' ? '#090e0c' : '#f2f5f3');
+          if (meta) meta.setAttribute('content', t === 'dark' ? '#121413' : '#f0f1f1');
           var l = localStorage.getItem('ektap.lang');
           if (l === 'ne' || l === 'en') {
             document.documentElement.lang = l;

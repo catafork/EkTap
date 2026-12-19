@@ -20,6 +20,7 @@ import { listOf, useLoad } from '@/api';
 import { AreaLayout } from '@/components/AreaLayout';
 import { NotFound } from '@/components/kit';
 import { PayoutList, PayoutStatement } from '@/components/Payouts';
+import { OnlyLang } from '@/i18n/lang';
 import { Anomalies } from './Anomalies';
 import { Applications } from './Applications';
 import { Audit } from './Audit';
@@ -52,8 +53,9 @@ async function loadWaiting() {
 
 export type Waiting = Awaited<ReturnType<typeof loadWaiting>>;
 
+/** For EkTap's own people. These pages are in English only. */
 export function AdminArea() {
-  const { data: waiting, reload } = useLoad(loadWaiting);
+  const { data: waiting, failed, reload } = useLoad(loadWaiting);
   const { pathname } = useLocation();
   // Counted again on each page, as what was done on the last one changes them.
   useEffect(() => {
@@ -94,27 +96,32 @@ export function AdminArea() {
   ];
 
   return (
-    <Routes>
-      <Route element={<AreaLayout name="Admin" links={links} />}>
-        <Route index element={<Overview waiting={waiting} />} />
-        <Route path="trips" element={<Trips />} />
-        <Route path="trips/:id" element={<TripPage />} />
-        <Route path="anomalies" element={<Anomalies />} />
-        <Route path="applications" element={<Applications />} />
-        <Route path="topups" element={<TopUps />} />
-        <Route path="cards" element={<Cards />} />
-        <Route path="cards/:uid" element={<CardDetail />} />
-        <Route path="companies" element={<Companies />} />
-        <Route path="routes" element={<RouteList />} />
-        <Route path="routes/:id" element={<RouteDetailPage />} />
-        <Route path="fares" element={<Fares />} />
-        <Route path="people" element={<People />} />
-        <Route path="payouts" element={<PayoutList area="admin" />} />
-        <Route path="payouts/:id" element={<PayoutStatement area="admin" />} />
-        <Route path="concessions" element={<Concessions />} />
-        <Route path="audit" element={<Audit />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+    <OnlyLang value="en">
+      <Routes>
+        <Route element={<AreaLayout name="Admin" links={links} />}>
+          <Route
+              index
+              element={<Overview waiting={waiting} failed={failed} onRetry={() => void reload()} />}
+            />
+          <Route path="trips" element={<Trips />} />
+          <Route path="trips/:id" element={<TripPage />} />
+          <Route path="anomalies" element={<Anomalies />} />
+          <Route path="applications" element={<Applications />} />
+          <Route path="topups" element={<TopUps />} />
+          <Route path="cards" element={<Cards />} />
+          <Route path="cards/:uid" element={<CardDetail />} />
+          <Route path="companies" element={<Companies />} />
+          <Route path="routes" element={<RouteList />} />
+          <Route path="routes/:id" element={<RouteDetailPage />} />
+          <Route path="fares" element={<Fares />} />
+          <Route path="people" element={<People />} />
+          <Route path="payouts" element={<PayoutList area="admin" />} />
+          <Route path="payouts/:id" element={<PayoutStatement area="admin" />} />
+          <Route path="concessions" element={<Concessions />} />
+          <Route path="audit" element={<Audit />} />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </OnlyLang>
   );
 }

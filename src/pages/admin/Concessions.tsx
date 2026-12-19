@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import { Link } from 'react-router';
 import { Download } from 'lucide-react';
 import type { AdminOperator, ConcessionsResponse, ConcessionTrip } from '../../../shared/api';
 import { nepalDay } from '../../../shared/nepalTime';
@@ -9,10 +8,11 @@ import {
   Cell,
   Empty,
   Field,
+  Filters,
   ListBody,
   LoadFailed,
   Loading,
-  Notice,
+  Outcome,
   PageHeader,
   Panel,
   Plate,
@@ -21,6 +21,7 @@ import {
   Stats,
   Table,
   TextInput,
+  TextLink,
 } from '@/components/kit';
 import { count, dateTime, km, monthOf, rupees, tierName } from '@/format';
 
@@ -33,13 +34,14 @@ function RowTrips({ filters }: { filters: Filters }) {
   return (
     <ListBody list={list} empty="No trips.">
       {(trips) => (
-        <Table head={['Began', 'Bus', 'Distance', 'Full fare', 'Discount', 'Paid']}>
+        <Table
+          numeric={[2, 3, 4, 5]}
+          head={['Began', 'Bus', 'Distance', 'Full fare', 'Discount', 'Paid']}
+        >
           {trips.map((trip) => (
             <tr key={trip.tripId}>
               <Cell className="whitespace-nowrap">
-                <Link to={`/admin/trips/${trip.tripId}`} className="text-primary hover:underline">
-                  {dateTime(trip.startedAt)}
-                </Link>
+                <TextLink to={`/admin/trips/${trip.tripId}`}>{dateTime(trip.startedAt)}</TextLink>
               </Cell>
               <Cell>
                 <span className="md:block">
@@ -47,10 +49,10 @@ function RowTrips({ filters }: { filters: Filters }) {
                 </span>
                 <span className="block text-xs text-muted-foreground">{trip.routeName}</span>
               </Cell>
-              <Cell className="tabular-nums">{km(trip.distanceMetres)}</Cell>
-              <Cell className="tabular-nums">{rupees(trip.fullFarePaisa)}</Cell>
-              <Cell className="font-medium tabular-nums">{rupees(trip.discountPaisa)}</Cell>
-              <Cell className="tabular-nums">{rupees(trip.farePaisa)}</Cell>
+              <Cell>{km(trip.distanceMetres)}</Cell>
+              <Cell>{rupees(trip.fullFarePaisa)}</Cell>
+              <Cell className="font-bold">{rupees(trip.discountPaisa)}</Cell>
+              <Cell>{rupees(trip.farePaisa)}</Cell>
             </tr>
           ))}
         </Table>
@@ -68,11 +70,11 @@ export function Concessions() {
     tier: '',
   });
   const set = (change: Partial<Filters>) => setFilters({ ...filters, ...change });
-  const { data: operators } = useLoad(loadOperators);
+  const { data: operators, failed: operatorsFailed, reload: reloadOperators } = useLoad(loadOperators);
   const { data, failed, reload } = useApi<ConcessionsResponse>(
     withQuery('/admin/concessions', filters),
   );
-  const { busy, message, run } = useAction(async () => {});
+  const { busy, result, run } = useAction();
   const [openRow, setOpenRow] = useState('');
 
   if (data === null) return failed ? <LoadFailed onRetry={() => void reload()} /> : <Loading />;
@@ -101,8 +103,24 @@ export function Concessions() {
       >
         {data.note}
       </PageHeader>
-      {message !== '' && <Notice tone="bad">{message}</Notice>}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <Outcome result={result} />
+      {operators === null && operatorsFailed && (
+        <LoadFailed
+          what="Could not load the companies to choose from."
+          onRetry={() => void reloadOperators()}
+        />
+      )}
+      <Filters
+        inUse={
+          [
+            filters.from !== thisMonth,
+            filters.to !== thisMonth,
+            filters.operatorId !== '',
+            filters.tier !== '',
+          ].filter(Boolean).length
+        }
+        className="grid-cols-2 lg:grid-cols-4"
+      >
         <Field label="From">
           <TextInput
             type="month"
@@ -137,7 +155,7 @@ export function Concessions() {
             <option value="SENIOR">Seniors</option>
           </Select>
         </Field>
-      </div>
+      </Filters>
       <Stats>
         <Stat label="Discounts given" value={rupees(data.totalDiscountPaisa)} />
         <Stat label="On" value={count(trips, 'trip')} />
@@ -146,19 +164,22 @@ export function Concessions() {
         {data.rows.length === 0 ? (
           <Empty>No discounted trips in these months.</Empty>
         ) : (
-          <Table head={['Month', 'Company', 'Type', 'Trips', 'Full fares', 'Discount', 'Paid', '']}>
+          <Table
+            numeric={[3, 4, 5, 6]}
+            head={['Month', 'Company', 'Type', 'Trips', 'Full fares', 'Discount', 'Paid', '']}
+          >
             {data.rows.flatMap((row) => {
               const key = `${row.month} ${row.operator.id} ${row.tier}`;
               const isOpen = key === openRow;
               return [
                 <tr key={key}>
                   <Cell className="whitespace-nowrap">{monthOf(row.month)}</Cell>
-                  <Cell className="font-medium">{row.operator.name}</Cell>
+                  <Cell className="font-semibold">{row.operator.name}</Cell>
                   <Cell>{tierName(row.tier)}</Cell>
-                  <Cell className="tabular-nums">{row.trips}</Cell>
-                  <Cell className="tabular-nums">{rupees(row.fullFarePaisa)}</Cell>
-                  <Cell className="font-medium tabular-nums">{rupees(row.discountPaisa)}</Cell>
-                  <Cell className="tabular-nums">{rupees(row.farePaisa)}</Cell>
+                  <Cell>{row.trips}</Cell>
+                  <Cell>{rupees(row.fullFarePaisa)}</Cell>
+                  <Cell className="font-bold">{rupees(row.discountPaisa)}</Cell>
+                  <Cell>{rupees(row.farePaisa)}</Cell>
                   <Cell className="text-right">
                     <Button
                       variant="ghost"

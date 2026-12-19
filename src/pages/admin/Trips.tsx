@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
-import { ArrowLeft } from 'lucide-react';
+import { useParams } from 'react-router';
 import type { ClearingResponse, TapType, TripDetail, TripRecord } from '../../../shared/api';
 import { api, errorText, useApi } from '@/api';
 import {
+  BackLink,
   Cell,
   Empty,
   LoadFailed,
@@ -15,6 +15,7 @@ import {
   Stats,
   Table,
   Tag,
+  TextLink,
 } from '@/components/kit';
 import { RideLine } from '@/components/RideLine';
 import { TripStatus, TripTable } from '@/components/trips';
@@ -64,7 +65,7 @@ export function Trips() {
         title="Live trips"
         actions={
           <Tag tone={problem === '' ? 'info' : 'warning'}>
-            <span className={`size-1.5 rounded-full bg-current ${problem === '' ? 'animate-pulse' : ''}`} />
+            <span className={`size-2 rounded-full bg-current ${problem === '' ? 'animate-pulse' : ''}`} />
             {problem === '' ? 'Live' : 'Trying again'}
           </Tag>
         }
@@ -105,13 +106,7 @@ export function TripPage() {
   if (trip === null) return failed ? <LoadFailed onRetry={() => void reload()} /> : <Loading />;
   return (
     <>
-      <Link
-        to="/admin/trips"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" />
-        Live trips
-      </Link>
+      <BackLink to="/admin/trips">Live trips</BackLink>
       <PageHeader title={trip.route.name} actions={<TripStatus status={trip.status} />}>
         {dateTime(trip.startedAt)}, {trip.vehicle.plate}, with {trip.driver.name} of {trip.operator.name}.
       </PageHeader>
@@ -146,24 +141,24 @@ export function TripPage() {
         hint={
           <>
             Card{' '}
-            <Link to={`/admin/cards/${trip.cardUid}`} className="font-mono text-primary hover:underline">
+            <TextLink to={`/admin/cards/${trip.cardUid}`} className="font-mono">
               {cardNumber(trip.cardUid)}
-            </Link>
+            </TextLink>
             , charged as {tierName(trip.tier)}.
           </>
         }
       >
-        <Table head={['What', 'When', 'Reached the server', 'Odometer', 'Where']}>
+        <Table numeric={[3]} head={['What', 'When', 'Reached the server', 'Odometer', 'Where']}>
           {trip.taps.map((tap) => (
             <tr key={tap.clientId}>
-              <Cell className="font-medium">{TAP[tap.type]}</Cell>
+              <Cell className="font-semibold">{TAP[tap.type]}</Cell>
               <Cell className="whitespace-nowrap">
                 {dateTime(tap.tappedAt)} {tap.clockWrong && <Tag tone="warning">Clock wrong</Tag>}
               </Cell>
               <Cell className="whitespace-nowrap">
                 {dateTime(tap.receivedAt)} {tap.needsReview && <Tag tone="warning">Signed-out phone</Tag>}
               </Cell>
-              <Cell className="tabular-nums">{tap.odometerKm.toFixed(1)} km</Cell>
+              <Cell>{tap.odometerKm.toFixed(1)} km</Cell>
               <Cell>
                 {tap.lat === null || tap.lng === null ? (
                   'Unknown'
@@ -172,7 +167,7 @@ export function TripPage() {
                     href={`https://www.openstreetmap.org/?mlat=${tap.lat}&mlon=${tap.lng}#map=15/${tap.lat}/${tap.lng}`}
                     target="_blank"
                     rel="noreferrer"
-                    className="text-primary hover:underline"
+                    className="inline-flex min-h-11 items-center font-semibold text-primary hover:underline md:min-h-7"
                   >
                     Map
                   </a>
@@ -195,12 +190,12 @@ export function TripPage() {
                   </Tag>
                   <span className="text-muted-foreground">{dateTime(transaction.createdAt)}</span>
                 </p>
-                <Table head={['Account', 'Whose', 'Amount']}>
+                <Table numeric={[2]} head={['Account', 'Whose', 'Amount']}>
                   {transaction.entries.map((entry, index) => (
                     <tr key={index}>
                       <Cell>{ACCOUNT[entry.account]}</Cell>
                       <Cell className="break-all">{entry.holder}</Cell>
-                      <Cell className="font-medium tabular-nums">
+                      <Cell className="font-bold">
                         {entry.amountPaisa > 0 && '+'}
                         {rupees(entry.amountPaisa)}
                       </Cell>

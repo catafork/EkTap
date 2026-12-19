@@ -1,23 +1,27 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
-import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useNavigate, useParams } from 'react-router';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { AdminFareTable, AdminRoute, RouteDetail, RouteStopInput } from '../../../shared/api';
 import { api, listOf, post, useAction, useApi, useList, useLoad } from '@/api';
 import { Button } from '@/components/Button';
 import {
   ActionDialog,
+  BackLink,
   Cell,
   Empty,
   Field,
   ListBody,
   LoadFailed,
   Loading,
+  Outcome,
   PageHeader,
   Panel,
   Select,
   Table,
   textOf,
   TextInput,
+  TextLink,
 } from '@/components/kit';
 import { regionName } from '@/format';
 
@@ -28,7 +32,7 @@ async function loadRegions(): Promise<string[]> {
 }
 
 function RouteFields({ route }: { route?: AdminRoute }) {
-  const { data: regions } = useLoad(loadRegions);
+  const { data: regions, failed, reload } = useLoad(loadRegions);
   return (
     <>
       <Field label="Name">
@@ -49,6 +53,9 @@ function RouteFields({ route }: { route?: AdminRoute }) {
           ))}
         </Select>
       </Field>
+      {regions === null && failed && (
+        <LoadFailed what="Could not load the fares to choose from." onRetry={() => void reload()} />
+      )}
     </>
   );
 }
@@ -94,12 +101,7 @@ export function RouteList() {
               {routes.map((route) => (
                 <tr key={route.id}>
                   <Cell>
-                    <Link
-                      to={`/admin/routes/${route.id}`}
-                      className="font-medium text-primary hover:underline"
-                    >
-                      {route.name}
-                    </Link>
+                    <TextLink to={`/admin/routes/${route.id}`}>{route.name}</TextLink>
                   </Cell>
                   <Cell>{regionName(route.fareRegion)}</Cell>
                 </tr>
@@ -128,9 +130,33 @@ const draftsOf = (route: RouteDetail): Draft[] =>
     km: stop.manualKmFromStart === null ? '' : String(stop.manualKmFromStart),
   }));
 
+/** One line on a wide screen, and three short ones on a phone. */
+const STOP_ROW =
+  'grid grid-cols-6 items-center gap-x-2 gap-y-2 lg:grid-cols-[2rem_1.4fr_1.2fr_1fr_1fr_1fr_6.75rem] lg:gap-x-3';
+
+/** A field of a stop. Its name is written above it only where there are no headings. */
+function StopField({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className: string;
+  children: ReactNode;
+}) {
+  return (
+    <span className={`block min-w-0 ${className}`}>
+      <span aria-hidden="true" className="mb-0.5 block text-xs text-muted-foreground lg:hidden">
+        {label}
+      </span>
+      {children}
+    </span>
+  );
+}
+
 function StopsEditor({ route, onSaved }: { route: RouteDetail; onSaved: () => Promise<void> }) {
   const [stops, setStops] = useState(() => draftsOf(route));
-  const { busy, message, run } = useAction(onSaved);
+  const { busy, result, run } = useAction(onSaved);
   const change = (key: number, part: Partial<Draft>) =>
     setStops(stops.map((stop) => (stop.key === key ? { ...stop, ...part } : stop)));
   const move = (index: number, by: number) => {
@@ -157,58 +183,25 @@ function StopsEditor({ route, onSaved }: { route: RouteDetail; onSaved: () => Pr
       {stops.length === 0 ? (
         <Empty>No stops yet.</Empty>
       ) : (
-        <Table head={['', 'Stop', 'In Nepali', 'Latitude', 'Longitude', 'Km from start', '']}>
-          {stops.map((stop, index) => {
-            const saved = route.stops[index];
-            const what = `Stop ${index + 1}`;
-            return (
-              <tr key={stop.key}>
-                <Cell className="text-muted-foreground tabular-nums">{index + 1}</Cell>
-                <Cell>
-                  <TextInput
-                    required
-                    aria-label={`${what}: name`}
-                    value={stop.name}
-                    onChange={(event) => change(stop.key, { name: event.target.value })}
-                    className="min-w-36"
-                  />
-                </Cell>
-                <Cell>
-                  <TextInput
-                    lang="ne"
-                    aria-label={`${what}: name in Nepali`}
-                    value={stop.nameNe}
-                    onChange={(event) => change(stop.key, { nameNe: event.target.value })}
-                    className="min-w-32"
-                  />
-                </Cell>
-                {(['lat', 'lng'] as const).map((part) => (
-                  <Cell key={part}>
-                    <TextInput
-                      type="number"
-                      step="any"
-                      required
-                      aria-label={`${what}: ${part === 'lat' ? 'latitude' : 'longitude'}`}
-                      value={stop[part]}
-                      onChange={(event) => change(stop.key, { [part]: event.target.value })}
-                      className="min-w-28"
-                    />
-                  </Cell>
-                ))}
-                <Cell>
-                  <TextInput
-                    type="number"
-                    step="any"
-                    min={0}
-                    aria-label={`${what}: kilometres from the start`}
-                    placeholder={saved?.name === stop.name ? String(saved.kmFromStart) : 'Worked out'}
-                    value={stop.km}
-                    onChange={(event) => change(stop.key, { km: event.target.value })}
-                    className="min-w-24"
-                  />
-                </Cell>
-                <Cell>
-                  <span className="flex">
+        <>
+          <div
+            aria-hidden="true"
+            className={`${STOP_ROW} border-b-2 border-foreground pb-2 text-xs font-semibold max-lg:hidden`}
+          >
+            {['No.', 'Stop', 'In Nepali', 'Latitude', 'Longitude', 'Km from start'].map((heading) => (
+              <span key={heading}>{heading}</span>
+            ))}
+          </div>
+          <ol className="divide-y">
+            {stops.map((stop, index) => {
+              const saved = route.stops[index];
+              const what = `Stop ${index + 1}`;
+              return (
+                <li key={stop.key} className={`${STOP_ROW} py-3`}>
+                  <span className="font-display text-lg font-bold tabular-nums max-lg:self-center">
+                    {index + 1}
+                  </span>
+                  <span className="flex max-lg:order-1 max-lg:col-span-5 max-lg:justify-end lg:order-last">
                     <Button
                       type="button"
                       variant="ghost"
@@ -239,11 +232,54 @@ function StopsEditor({ route, onSaved }: { route: RouteDetail; onSaved: () => Pr
                       <Trash2 />
                     </Button>
                   </span>
-                </Cell>
-              </tr>
-            );
-          })}
-        </Table>
+                  <StopField label="Stop" className="max-lg:order-2 max-lg:col-span-3">
+                    <TextInput
+                      required
+                      aria-label={`${what}: name`}
+                      value={stop.name}
+                      onChange={(event) => change(stop.key, { name: event.target.value })}
+                    />
+                  </StopField>
+                  <StopField label="In Nepali" className="max-lg:order-2 max-lg:col-span-3">
+                    <TextInput
+                      lang="ne"
+                      aria-label={`${what}: name in Nepali`}
+                      value={stop.nameNe}
+                      onChange={(event) => change(stop.key, { nameNe: event.target.value })}
+                    />
+                  </StopField>
+                  {(['lat', 'lng'] as const).map((part) => (
+                    <StopField
+                      key={part}
+                      label={part === 'lat' ? 'Latitude' : 'Longitude'}
+                      className="max-lg:order-3 max-lg:col-span-2"
+                    >
+                      <TextInput
+                        type="number"
+                        step="any"
+                        required
+                        aria-label={`${what}: ${part === 'lat' ? 'latitude' : 'longitude'}`}
+                        value={stop[part]}
+                        onChange={(event) => change(stop.key, { [part]: event.target.value })}
+                      />
+                    </StopField>
+                  ))}
+                  <StopField label="Km from start" className="max-lg:order-3 max-lg:col-span-2">
+                    <TextInput
+                      type="number"
+                      step="any"
+                      min={0}
+                      aria-label={`${what}: kilometres from the start`}
+                      placeholder={saved?.name === stop.name ? String(saved.kmFromStart) : 'Worked out'}
+                      value={stop.km}
+                      onChange={(event) => change(stop.key, { km: event.target.value })}
+                    />
+                  </StopField>
+                </li>
+              );
+            })}
+          </ol>
+        </>
       )}
       <div className="flex flex-wrap items-center gap-3">
         <Button
@@ -260,10 +296,8 @@ function StopsEditor({ route, onSaved }: { route: RouteDetail; onSaved: () => Pr
         <Button type="submit" size="lg" disabled={busy}>
           Save the stops
         </Button>
-        <span role="status" className="text-sm text-muted-foreground">
-          {message}
-        </span>
       </div>
+      <Outcome result={result} />
     </form>
   );
 }
@@ -275,13 +309,7 @@ export function RouteDetailPage() {
   if (route === null) return failed ? <LoadFailed onRetry={() => void reload()} /> : <Loading />;
   return (
     <>
-      <Link
-        to="/admin/routes"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="size-4" />
-        All routes
-      </Link>
+      <BackLink to="/admin/routes">All routes</BackLink>
       <PageHeader
         title={route.name}
         actions={

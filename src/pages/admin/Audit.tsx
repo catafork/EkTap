@@ -66,7 +66,7 @@ export function AuditItem({ entry }: { entry: AuditEntry }) {
       <details className="group">
         <summary className="flex cursor-pointer list-none flex-wrap items-baseline gap-x-3 gap-y-1">
           <span className="min-w-0 flex-1">
-            <span className="font-medium">
+            <span className="font-semibold">
               {entry.actor === null ? 'The command line' : (entry.actor.email ?? 'Someone')}
             </span>{' '}
             {ACTIONS[entry.action] ?? entry.action}{' '}

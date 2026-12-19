@@ -23,8 +23,8 @@ export default defineConfig({
         start_url: '/',
         scope: '/',
         display: 'standalone',
-        background_color: '#f0f3f1',
-        theme_color: '#f0f3f1',
+        background_color: '#f0f1f1',
+        theme_color: '#f0f1f1',
         icons: [
           {
             src: '/icon.svg',
@@ -35,8 +35,10 @@ export default defineConfig({
         ],
       },
       workbox: {
-        // Precache the full build.
+        // Precache the full build, but not the Nepali heading font: it is large, and only
+        // Nepali pages ask for it. Without it they use the phone's own.
         globPatterns: ['**/*'],
+        globIgnores: ['**/anek-devanagari-*'],
         navigateFallback: 'index.html',
         navigateFallbackDenylist: [/^\/api\//],
         cleanupOutdatedCaches: true,

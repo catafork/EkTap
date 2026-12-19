@@ -64,9 +64,9 @@ export function RouteFare({ ride, onChange }: { ride: Ride; onChange: (ride: Rid
   }
 
   return (
-    <div className="rounded-[2rem] bg-card p-5 sm:p-7">
+    <div className="rounded-2xl bg-card p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">
+        <h2 className="text-xl font-bold">
           {off === null
             ? ne
               ? 'अब ओर्लिने बिसौनी छान्नुहोस्'
@@ -88,6 +88,7 @@ export function RouteFare({ ride, onChange }: { ride: Ride; onChange: (ride: Rid
           const isEnd = index === on || index === off;
           const isInside = index >= from && index <= to;
           const stopName = ne ? stop.nameNe : stop.name;
+          const endName = index === on ? (ne ? 'चढ्ने' : 'Tap on') : ne ? 'ओर्लिने' : 'Tap off';
           return (
             <li key={stop.name} className="relative">
               {index > 0 && (
@@ -107,12 +108,7 @@ export function RouteFare({ ride, onChange }: { ride: Ride; onChange: (ride: Rid
               <button
                 type="button"
                 onClick={() => tap(index)}
-                aria-label={
-                  ne
-                    ? `${stopName} मा ${off === null ? 'ओर्लिनुहोस्' : 'चढ्नुहोस्'}`
-                    : `${off === null ? 'Get off at' : 'Get on at'} ${stop.name}`
-                }
-                className="relative flex h-11 w-full items-center gap-4 rounded-xl pr-3 pl-2 text-left hover:bg-muted"
+                className="relative flex h-10.5 w-full items-center gap-4 rounded-xl pr-3 pl-2 text-left hover:bg-muted"
               >
                 <span
                   className={cn(
@@ -126,12 +122,15 @@ export function RouteFare({ ride, onChange }: { ride: Ride; onChange: (ride: Rid
                           : 'scale-60 border-input bg-card',
                   )}
                 />
-                <span className={isEnd ? 'font-semibold' : isInside ? '' : 'text-muted-foreground'}>
+                <span className={isEnd ? 'font-bold' : isInside ? '' : 'text-muted-foreground'}>
                   {stopName}
+                  <span className="sr-only">
+                    {off === null ? (ne ? ', यहाँ ओर्लिनुहोस्' : ', get off here') : ne ? ', यहाँ चढ्नुहोस्' : ', get on here'}
+                  </span>{' '}
                 </span>
                 {isEnd && (
                   <span className="ml-auto text-sm text-muted-foreground">
-                    {index === on ? (ne ? 'चढ्ने' : 'Tap on') : ne ? 'ओर्लिने' : 'Tap off'}
+                    {endName}
                   </span>
                 )}
               </button>
@@ -140,9 +139,9 @@ export function RouteFare({ ride, onChange }: { ride: Ride; onChange: (ride: Rid
         })}
       </ol>
 
-      <div aria-live="polite" className="mt-4 flex items-end justify-between gap-4 border-t pt-4">
+      <div aria-live="polite" className="sign mt-4 flex items-center justify-between gap-4 px-5 py-4 sm:px-6">
         {off === null || fare === null || full === null ? (
-          <p className="flex h-14 items-center text-muted-foreground">
+          <p className="flex min-h-18 items-center text-muted-foreground">
             {ne ? 'यात्रामा हुनुहुन्छ। अहिले कुनै भाडा काटिएको छैन।' : 'On board. Nothing is charged yet.'}
           </p>
         ) : (
@@ -156,7 +155,7 @@ export function RouteFare({ ride, onChange }: { ride: Ride; onChange: (ride: Rid
                 </>
               )}
             </p>
-            <p className="font-display text-5xl leading-14 font-bold tabular-nums">
+            <p key={fare} className="lettering-figure min-h-18 animate-flip content-center">
               {formatMoney(fare, lang)}
             </p>
           </>

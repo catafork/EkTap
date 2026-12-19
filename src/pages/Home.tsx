@@ -8,7 +8,7 @@ import {
 import { splitFare } from '../../shared/split';
 import { useAccount } from '@/auth/useRole';
 import { Button } from '@/components/Button';
-import { HOME, roleHomeLabel } from '@/components/PublicLayout';
+import { HOME } from '@/components/PublicLayout';
 import { fareOf, FIRST_RIDE, RouteFare } from '@/components/RouteFare';
 import type { Ride } from '@/components/RouteFare';
 import { formatMoney, formatNumber, useLang, type Lang } from '@/i18n/lang';
@@ -35,9 +35,9 @@ function WhereItGoes({ ride, lang }: { ride: Ride; lang: Lang }) {
       ] as const);
 
   return (
-    <section className="grid items-center gap-10 lg:grid-cols-2 lg:gap-16">
+    <section className="grid items-center gap-8 lg:grid-cols-2 lg:gap-16">
       <div className="space-y-4">
-        <h2 className="text-3xl font-bold tracking-tight text-balance sm:text-4xl">
+        <h2 className="lettering-section text-balance">
           {ne
             ? `सबैले एउटै ${formatMoney(fare, lang)} देख्छन्`
             : `Everyone sees the same ${formatMoney(fare, lang)}`}
@@ -49,15 +49,15 @@ function WhereItGoes({ ride, lang }: { ride: Ride; lang: Lang }) {
         </p>
       </div>
       <div>
-        <div className="flex h-24 gap-1 text-sm font-medium" aria-hidden="true">
+        <div className="flex h-24 gap-1 text-sm font-bold" aria-hidden="true">
           <div
-            className="flex items-end rounded-l-2xl bg-primary p-4 text-primary-foreground transition-[flex-grow]"
+            className="flex items-end rounded-l-2xl border-2 border-foreground bg-foreground p-4 text-background transition-[flex-grow] duration-300"
             style={{ flexGrow: ownerPaisa }}
           >
             {ne ? 'मालिक' : 'Owner'}
           </div>
           <div
-            className="flex items-end rounded-r-2xl bg-accent p-4 text-accent-foreground transition-[flex-grow]"
+            className="flex items-end rounded-r-2xl border-2 border-foreground bg-card p-4 transition-[flex-grow] duration-300"
             style={{ flexGrow: driverPaisa }}
           >
             {ne ? 'चालक' : 'Driver'}
@@ -67,14 +67,14 @@ function WhereItGoes({ ride, lang }: { ride: Ride; lang: Lang }) {
           {rows.map(([label, paisa]) => (
             <div key={label} className="flex justify-between py-3">
               <dt>{label}</dt>
-              <dd className="font-semibold tabular-nums">
+              <dd className="font-display text-lg font-bold tabular-nums">
                 {paisa > 0 && '+'}
                 {formatMoney(paisa, lang)}
               </dd>
             </div>
           ))}
         </dl>
-        <p className="mt-2 text-sm text-muted-foreground">
+        <p className="mt-4 text-sm text-muted-foreground">
           {ne
             ? 'यो एउटा उदाहरण हो। प्रत्येक मालिकले हिस्सा आफैं तोक्न सक्छन् र पहिले दिनको इन्धन खर्च कटाउन सक्छन्।'
             : 'An example. Each owner sets the split, and can take the day’s fuel out first.'}
@@ -94,6 +94,11 @@ export function Home() {
 
   const studentPayPct = formatNumber(100 - TIER_DISCOUNT_PERCENT.STUDENT, lang);
   const seniorPayPct = formatNumber(100 - TIER_DISCOUNT_PERCENT.SENIOR, lang);
+
+  const start = account ? HOME[account.role].path : '/login?mode=signup';
+  const ownerSteps = ne
+    ? ['खाता बनाउनुहोस्', 'EkTap लाई आफ्नो कम्पनी सेटअप गर्न भन्नुहोस्', 'आफ्ना बस र चालक थप्नुहोस्']
+    : ['Make an account', 'Ask EkTap to set up your company', 'Add your buses and drivers'];
 
   const promises = ne
     ? ([
@@ -134,35 +139,37 @@ export function Home() {
       ] as const);
 
   return (
-    <div className="space-y-24 sm:space-y-32">
+    <div className="space-y-16 sm:space-y-24">
       <title>{ne ? 'EkTap · जति यात्रा, त्यति भाडा' : 'EkTap · Pay for the distance you ride'}</title>
-      <section className="grid items-center gap-10 pt-6 lg:grid-cols-[1.05fr_1fr] lg:gap-16 lg:pt-10">
-        <div className="space-y-6">
-          <h1 className="text-[clamp(3rem,11vw,5.25rem)] leading-[0.95] font-extrabold tracking-tight text-balance">
+      <section className="grid grid-cols-1 items-stretch gap-4 pt-3 lg:grid-cols-[1.05fr_1fr] lg:gap-6 lg:pt-6">
+        <div className="sign flex flex-col justify-between gap-8 px-6 py-8 sm:p-10">
+          <h1 className="lettering-hero text-balance">
             <span className="block">{ne ? 'ट्याप अन।' : 'Tap on.'}</span>
             <span className="block">{ne ? 'ट्याप अफ।' : 'Tap off.'}</span>{' '}
             {ne ? 'जति बाटो चढ्यो, त्यति मात्र भाडा।' : 'Pay for the road between.'}
           </h1>
-          <p className="max-w-md text-lg text-muted-foreground">
-            {ne
-              ? 'बस र टेम्पोका लागि एउटै कार्ड। खुद्रा खोज्नु पर्दैन, भाडामा विवाद पनि हुँदैन।'
-              : 'One card for buses and tempos. No change to find, and no arguing over the fare.'}
-          </p>
-          <div className="flex flex-wrap gap-3">
-            <Button asChild size="lg" className="h-12 px-7 text-base md:h-12">
-              <Link to={account ? HOME[account.role].path : '/login?mode=signup'}>
-                {account
-                  ? ne
-                    ? `${roleHomeLabel(account.role, lang)} खोल्नुहोस्`
-                    : `Open ${HOME[account.role].label.toLowerCase()}`
-                  : ne
-                    ? 'कार्ड लिनुहोस्'
-                    : 'Get your card'}
-              </Link>
-            </Button>
-            <Button asChild size="lg" variant="outline" className="h-12 px-7 text-base md:h-12">
-              <Link to="/reader">{ne ? 'म बस चालक हुँ' : 'I drive a bus'}</Link>
-            </Button>
+          <div className="space-y-6">
+            <p className="max-w-md text-lg text-muted-foreground">
+              {ne
+                ? 'बस र टेम्पोका लागि एउटै कार्ड। खुद्रा खोज्नु पर्दैन, भाडामा विवाद पनि हुँदैन।'
+                : 'One card for buses and tempos. No change to find, and no arguing over the fare.'}
+            </p>
+            <div className="flex flex-wrap gap-3">
+              <Button asChild size="xl">
+                <Link to={start}>
+                  {account
+                    ? ne
+                      ? `${HOME[account.role].label.ne} खोल्नुहोस्`
+                      : `Open ${HOME[account.role].label.en.toLowerCase()}`
+                    : ne
+                      ? 'कार्ड लिनुहोस्'
+                      : 'Get your card'}
+                </Link>
+              </Button>
+              <Button asChild size="xl" variant="secondary">
+                <Link to="/reader">{ne ? 'म बस चालक हुँ' : 'I drive a bus'}</Link>
+              </Button>
+            </div>
           </div>
         </div>
         <RouteFare ride={ride} onChange={setRide} />
@@ -170,40 +177,46 @@ export function Home() {
 
       <WhereItGoes ride={ride} lang={lang} />
 
-      <section className="grid gap-x-16 gap-y-10 sm:grid-cols-2">
-        {promises.map(([question, answer]) => (
-          <div key={question} className="max-w-md">
-            <h2 className="text-xl font-bold">{question}</h2>
-            <p className="mt-2 text-muted-foreground">{answer}</p>
-          </div>
-        ))}
+      <section>
+        <h2 className="lettering-section">
+          {ne ? 'बाटोमा जे पनि हुन सक्छ' : 'When the road goes wrong'}
+        </h2>
+        <dl className="mt-6 border-t-2 border-foreground">
+          {promises.map(([question, answer]) => (
+            <div
+              key={question}
+              className="grid gap-x-16 gap-y-1 border-b py-5 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"
+            >
+              <dt className="font-display text-xl font-bold">{question}</dt>
+              <dd className="text-muted-foreground">{answer}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
-      <section className="space-y-6">
-        <div className="max-w-xl space-y-2">
-          <h2 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            {ne ? 'यात्राको भाडादर' : 'What a ride costs'}
-          </h2>
+      <section className="grid items-start gap-x-16 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div className="space-y-3">
+          <h2 className="lettering-section">{ne ? 'यात्राको भाडादर' : 'What a ride costs'}</h2>
           <p className="text-muted-foreground">
             {ne
               ? 'प्रणाली सुरु हुँदाका काठमाडौं उपत्यकाका भाडादरहरू। पूरा भाडा दूरीमा मात्र भर पर्छ।'
               : 'The Kathmandu Valley fares the system starts with. The full fare depends only on the distance.'}
           </p>
         </div>
-        <div className="rounded-2xl bg-card p-5">
+        <div className="rounded-2xl bg-card p-4 sm:p-5">
           <table className="w-full text-left max-sm:text-sm">
             <thead>
-              <tr className="border-b text-sm text-muted-foreground">
-                <th scope="col" className="pb-2 font-medium">
+              <tr className="border-b-2 border-foreground text-sm">
+                <th scope="col" className="pb-2 font-semibold">
                   {ne ? 'दूरी' : 'Distance'}
                 </th>
-                <th scope="col" className="pb-2 text-right font-medium">
+                <th scope="col" className="pb-2 text-right font-semibold">
                   {ne ? 'पूरा' : 'Full'}
                 </th>
-                <th scope="col" className="pb-2 text-right font-medium">
+                <th scope="col" className="pb-2 text-right font-semibold">
                   {ne ? 'विद्यार्थी' : 'Student'}
                 </th>
-                <th scope="col" className="pb-2 text-right font-medium">
+                <th scope="col" className="pb-2 text-right font-semibold">
                   {ne ? 'ज्येष्ठ नागरिक' : 'Senior'}
                 </th>
               </tr>
@@ -222,11 +235,11 @@ export function Home() {
                 [ne ? 'त्योभन्दा बढी' : 'Any further', fares.aboveTopSlabPaisa] as const,
               ].map(([label, farePaisa]) => (
                 <tr key={label}>
-                  <th scope="row" className="py-3 font-medium">
+                  <th scope="row" className="py-2.5 font-semibold">
                     {label}
                   </th>
                   {(['REGULAR', 'STUDENT', 'SENIOR'] as const).map((tier) => (
-                    <td key={tier} className="py-3 text-right tabular-nums">
+                    <td key={tier} className="py-2.5 text-right tabular-nums">
                       {formatMoney(discountedFarePaisa(farePaisa, tier), lang)}
                     </td>
                   ))}
@@ -237,22 +250,30 @@ export function Home() {
         </div>
       </section>
 
-      <section className="rounded-[2rem] bg-[#0a5c42] p-8 text-white ring-1 ring-transparent sm:p-12 dark:ring-white/10">
-        <h2 className="max-w-xl text-3xl font-bold tracking-tight text-balance sm:text-4xl">
-          {ne
-            ? 'बस मालिक हुनुहुन्छ? बस फर्कनुअघि नै आम्दानी थाहा पाउनुहोस्।'
-            : 'Own a bus? Know what it earned before it is back.'}
-        </h2>
-        <p className="mt-3 max-w-xl text-white/90">
-          {ne
-            ? 'प्रत्येक यात्राको भाडा तुरुन्तै हेर्नुहोस्, हरेक साँझ चालकलाई उनको हिस्सा दिनुहोस्, र अहिलेको दैनिक भाडा (ठेक्का) सँग तुलना गर्नुहोस्।'
-            : 'See each trip as it is charged, pay drivers their share every night, and compare it with the daily lease you charge now.'}
-        </p>
-        <Button asChild size="lg" className="mt-6 h-12 bg-white px-7 text-base text-[#07513a] hover:bg-white/90 md:h-12">
-          <Link to={account ? HOME[account.role].path : '/login?mode=signup'}>
-            {ne ? 'एउटा बसबाट सुरु गर्नुहोस्' : 'Start with one bus'}
-          </Link>
-        </Button>
+      <section className="sign grid gap-x-16 gap-y-8 px-6 py-8 sm:p-12 lg:grid-cols-2">
+        <div>
+          <h2 className="lettering-section text-balance">
+            {ne
+              ? 'बस मालिक हुनुहुन्छ? बस फर्कनुअघि नै आम्दानी थाहा पाउनुहोस्।'
+              : 'Own a bus? Know what it earned before it is back.'}
+          </h2>
+          <p className="mt-4 text-muted-foreground">
+            {ne
+              ? 'प्रत्येक यात्राको भाडा तुरुन्तै हेर्नुहोस्, हरेक साँझ चालकलाई उनको हिस्सा दिनुहोस्, र अहिलेको दैनिक भाडा (ठेक्का) सँग तुलना गर्नुहोस्।'
+              : 'See each trip as it is charged, pay drivers their share every night, and compare it with the daily lease you charge now.'}
+          </p>
+          <Button asChild size="xl" className="mt-6">
+            <Link to={start}>{ne ? 'एउटा बसबाट सुरु गर्नुहोस्' : 'Start with one bus'}</Link>
+          </Button>
+        </div>
+        <ol className="self-center divide-y">
+          {ownerSteps.map((step, index) => (
+            <li key={step} className="flex items-baseline gap-5 py-4 first:pt-0 last:pb-0">
+              <span className="lettering-section w-8 shrink-0">{formatNumber(index + 1, lang)}</span>
+              <span className="text-lg font-semibold">{step}</span>
+            </li>
+          ))}
+        </ol>
       </section>
     </div>
   );

@@ -89,16 +89,16 @@ export function Companies() {
       <Panel>
         <ListBody list={list} empty="None yet.">
           {(operators) => (
-            <Table head={['Company', 'Owner', 'Owner’s share', 'Status', '']}>
+            <Table numeric={[2]} head={['Company', 'Owner', 'Owner’s share', 'Status', '']}>
               {operators.map((operator) => {
                 const path = `/admin/operators/${operator.id}`;
                 return (
                   <tr key={operator.id}>
-                    <Cell className="font-medium">{operator.name}</Cell>
+                    <Cell className="font-semibold">{operator.name}</Cell>
                     <Cell className="text-muted-foreground">
                       {operator.ownerEmail ?? (operator.ownerId === null ? 'No owner yet' : 'Email unknown')}
                     </Cell>
-                    <Cell className="tabular-nums">{operator.ownerPercent}%</Cell>
+                    <Cell>{operator.ownerPercent}%</Cell>
                     <Cell>
                       <Tag tone={operator.status === 'APPROVED' ? 'good' : 'warning'}>
                         {operator.status === 'APPROVED' ? 'Approved' : 'Waiting'}

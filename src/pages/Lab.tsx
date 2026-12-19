@@ -2,7 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { utf8ByteLength } from '../../shared/bytes';
 import { LAB_PAYLOAD_BYTES, buildLabPayload } from '../../shared/labPayload';
 import { formatNumber, useLang, type Lang } from '@/i18n/lang';
-import { card, filledButton, outlinedButton, pageTitle } from '../ui';
+import { Button } from '@/components/Button';
+
+const SHEET = 'rounded-2xl bg-card p-5';
 
 const VERIFY_TIMEOUT_MS = 10_000;
 
@@ -313,8 +315,8 @@ export function Lab() {
     return (
       <article className="space-y-6 py-8">
         <title>{ne ? 'एनएफसी ल्याब · EkTap' : 'NFC lab · EkTap'}</title>
-        <h1 className={pageTitle}>{ne ? 'एनएफसी ल्याब' : 'NFC lab'}</h1>
-        <div className={`${card} space-y-3 bg-warning text-warning-foreground`}>
+        <h1 className="sign lettering-title w-fit px-6 py-3.5 ne:py-2">{ne ? 'एनएफसी ल्याब' : 'NFC lab'}</h1>
+        <div className="space-y-3 rounded-2xl bg-warning p-5 text-warning-foreground">
           <h2 className="text-xl font-medium">
             {ne ? 'वेब एनएफसी उपलब्ध छैन' : 'Web NFC is not available'}
           </h2>
@@ -344,7 +346,7 @@ export function Lab() {
     <article className="space-y-6 py-8">
       <title>{ne ? 'एनएफसी ल्याब · EkTap' : 'NFC lab · EkTap'}</title>
       <div className="space-y-3">
-        <h1 className={pageTitle}>{ne ? 'एनएफसी ल्याब' : 'NFC lab'}</h1>
+        <h1 className="sign lettering-title w-fit px-6 py-3.5 ne:py-2">{ne ? 'एनएफसी ल्याब' : 'NFC lab'}</h1>
         <p className="max-w-3xl text-muted-foreground">
           {ne
             ? `ट्याग पढ्छ, त्यही ट्यागमा ${payloadBytesText}-बाइटको JSON टेक्स्ट रेकर्ड लेख्छ, अनि फेरि पढेर बाइट-बाइट दाँज्छ।`
@@ -357,7 +359,7 @@ export function Lab() {
         </p>
       </div>
 
-      <div className={`${card} flex flex-wrap items-center justify-between gap-4`}>
+      <div className={`${SHEET} flex flex-wrap items-center justify-between gap-4`}>
         <div className="flex items-center gap-3">
           <span
             className={`size-3 rounded-full ${active ? 'animate-pulse bg-primary' : 'bg-border'}`}
@@ -373,27 +375,28 @@ export function Lab() {
           </div>
         </div>
         <p className="flex gap-3">
-          <button
+          <Button
             type="button"
             onClick={() => void start()}
             disabled={phase !== 'idle'}
-            className={filledButton}
+            size="lg"
           >
             {ne ? 'सुरु' : 'Start'}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
             onClick={stop}
             disabled={phase === 'idle'}
-            className={outlinedButton}
+            size="lg"
+            variant="outline"
           >
             {ne ? 'रोक्नुहोस्' : 'Stop'}
-          </button>
+          </Button>
         </p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
-        <section className={card}>
+        <section className={SHEET}>
           <h2 className="text-lg font-medium">{ne ? 'राउन्ड ट्रिप' : 'Round trips'}</h2>
           <ul className="mt-4 grid grid-cols-2 gap-3">
             <li className="rounded-2xl bg-accent p-4 text-accent-foreground">
@@ -407,7 +410,7 @@ export function Lab() {
           </ul>
         </section>
 
-        <section className={card}>
+        <section className={SHEET}>
           <h2 className="text-lg font-medium">{ne ? 'पछिल्लो ट्याग' : 'Last tag'}</h2>
           {tag === null ? (
             <p className="mt-4 text-muted-foreground">
@@ -430,7 +433,7 @@ export function Lab() {
         </section>
       </div>
 
-      <section className={card}>
+      <section className={SHEET}>
         <h2 className="text-lg font-medium">{ne ? 'चरणहरू' : 'Steps'}</h2>
         {entries.length === 0 ? (
           <p className="mt-4 text-muted-foreground">

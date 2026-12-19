@@ -1,4 +1,4 @@
-import { km as kmText } from '@/format';
+import { useLocale } from '@/i18n/lang';
 
 /** The longest ride that still makes the line longer. Most are well under it. */
 const FULL_LINE_METRES = 25_000;
@@ -8,6 +8,7 @@ const FULL_LINE_METRES = 25_000;
  * they tapped off, and the line as long as the ride. Without a tap-off the end is open.
  */
 export function RideLine({ metres }: { metres: number | null }) {
+  const { distance } = useLocale();
   const share = metres === null ? 1 : Math.min(1, Math.max(0.06, metres / FULL_LINE_METRES));
   return (
     <span className="inline-flex items-center gap-3">
@@ -19,7 +20,7 @@ export function RideLine({ metres }: { metres: number | null }) {
             y1="6"
             x2="95"
             y2="6"
-            className="stroke-primary"
+            className="stroke-foreground"
             strokeWidth="3"
             strokeLinecap="round"
             strokeDasharray="1 7"
@@ -31,16 +32,16 @@ export function RideLine({ metres }: { metres: number | null }) {
               y1="6"
               x2={5 + 90 * share}
               y2="6"
-              className="stroke-primary"
+              className="stroke-foreground"
               strokeWidth="3.5"
               strokeLinecap="round"
             />
-            <circle cx={5 + 90 * share} cy="6" r="4" className="fill-card stroke-primary" strokeWidth="3" />
+            <circle cx={5 + 90 * share} cy="6" r="4" className="fill-card stroke-foreground" strokeWidth="3" />
           </>
         )}
-        <circle cx="5" cy="6" r="4.5" className="fill-primary" />
+        <circle cx="5" cy="6" r="4.5" className="fill-foreground" />
       </svg>
-      <span className="tabular-nums">{kmText(metres)}</span>
+      <span className="tabular-nums">{distance(metres)}</span>
     </span>
   );
 }

@@ -8,8 +8,8 @@ export type Theme = 'light' | 'dark';
 export const THEME_STORAGE_KEY = 'ektap.theme';
 
 const THEME_COLORS: Record<Theme, string> = {
-  light: '#f2f5f3',
-  dark: '#090e0c',
+  light: '#f0f1f1',
+  dark: '#121413',
 };
 
 const listeners = new Set<(theme: Theme) => void>();
@@ -90,7 +90,7 @@ export function ThemeToggle({ className }: { className?: string }) {
       aria-pressed={isDark}
       title={label}
       className={cn(
-        'inline-flex size-11 shrink-0 items-center justify-center rounded-full border border-border bg-card text-foreground transition hover:bg-secondary active:scale-[0.96] md:size-9',
+        'inline-flex size-11 shrink-0 items-center justify-center rounded-xl border bg-card text-foreground transition hover:bg-secondary active:scale-[0.97] md:size-9',
         className,
       )}
     >

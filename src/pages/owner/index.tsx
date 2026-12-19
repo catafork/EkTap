@@ -3,25 +3,41 @@ import { Route, Routes } from 'react-router';
 import { AreaLayout } from '@/components/AreaLayout';
 import { NotFound } from '@/components/kit';
 import { PayoutList, PayoutStatement } from '@/components/Payouts';
+import { useLocale } from '@/i18n/lang';
 import { Drivers } from './Drivers';
 import { Overview } from './Overview';
 import { Split } from './Split';
 import { Trips } from './Trips';
 import { Vehicles } from './Vehicles';
 
-const LINKS = [
-  { path: '/owner', label: 'Overview', icon: LayoutDashboard, tab: 'Overview' },
-  { path: '/owner/trips', label: 'Trips', icon: RouteIcon, tab: 'Trips' },
-  { path: '/owner/buses', label: 'Buses', icon: Bus, tab: 'Buses' },
-  { path: '/owner/drivers', label: 'Drivers & phones', icon: Users, tab: 'Drivers' },
-  { path: '/owner/split', label: 'Split & lease', icon: Percent },
-  { path: '/owner/payouts', label: 'Payouts', icon: Banknote },
-];
-
 export function OwnerArea() {
+  const { t } = useLocale();
+  const links = [
+    {
+      path: '/owner',
+      label: t('Overview', 'सारांश'),
+      icon: LayoutDashboard,
+      tab: t('Overview', 'सारांश'),
+    },
+    {
+      path: '/owner/trips',
+      label: t('Trips', 'यात्राहरू'),
+      icon: RouteIcon,
+      tab: t('Trips', 'यात्रा'),
+    },
+    { path: '/owner/buses', label: t('Buses', 'बसहरू'), icon: Bus, tab: t('Buses', 'बस') },
+    {
+      path: '/owner/drivers',
+      label: t('Drivers & phones', 'चालक र फोन'),
+      icon: Users,
+      tab: t('Drivers', 'चालक'),
+    },
+    { path: '/owner/split', label: t('Split & lease', 'बाँडफाँट र ठेक्का'), icon: Percent },
+    { path: '/owner/payouts', label: t('Payouts', 'भुक्तानी'), icon: Banknote },
+  ];
   return (
     <Routes>
-      <Route element={<AreaLayout name="My buses" links={LINKS} />}>
+      <Route element={<AreaLayout name={t('My buses', 'मेरा बसहरू')} links={links} />}>
         <Route index element={<Overview />} />
         <Route path="trips" element={<Trips />} />
         <Route path="buses" element={<Vehicles />} />
