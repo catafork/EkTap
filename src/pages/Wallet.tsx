@@ -1,3 +1,10 @@
+import { Placeholder } from './Placeholder';
+
 export function Wallet() {
-  return <h1>Wallet</h1>;
+  return (
+    <Placeholder
+      title="Wallet"
+      purpose="Your card balance, top-ups and every trip you have taken."
+    />
+  );
 }
