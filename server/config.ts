@@ -37,6 +37,12 @@ export const PAGE_LIMIT_MAX = 100;
 /** The owner's share of each fare unless an admin sets another. The driver gets the rest. */
 export const DEFAULT_OWNER_PERCENT = 70;
 
+/** The most days one owner summary may cover. */
+export const SUMMARY_MAX_DAYS = 366;
+
+/** A phone on shift syncs every 15 minutes or so. After this long without one, its owner is told. */
+export const PHONE_SILENT_MS = 60 * 60_000;
+
 export const NAME_MAX_LENGTH = 100;
 export const PLATE_MAX_LENGTH = 30;
 export const ROUTE_MAX_STOPS = 200;

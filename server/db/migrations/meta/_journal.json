@@ -50,6 +50,13 @@
       "when": 1797686605905,
       "tag": "0006_admin_owner_data",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797687046017,
+      "tag": "0007_reports",
+      "breakpoints": true
     }
   ]
 }

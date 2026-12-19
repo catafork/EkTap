@@ -10,17 +10,23 @@ import type {
   AdminFareTable,
   AdminOperator,
   ApiError,
+  BriefingResponse,
   BusesResponse,
+  ClearingResponse,
   OwnerDriver,
   OwnerPhone,
+  OwnerSummary,
   OwnerVehicle,
   Page,
   PairDeviceResponse,
   RouteDetail,
   SyncEventsResponse,
+  TripDetail,
   UnknownCard,
 } from '../shared/api.js';
 import { PAISA_PER_RUPEE } from '../shared/money.js';
+import { addDays, nepalDay } from '../shared/nepalTime.js';
+import { nepaliDigits, nepaliRupees } from '../shared/nepali.js';
 import { runCardCommand } from './cardCommands.js';
 import { SIGN_IN_MAX_WRONG_TRIES } from './config.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
@@ -402,6 +408,62 @@ await story('An admin raises the fares', async () => {
 
   const demote = await admin<ApiError>('PATCH', `/profiles/${DEMO_USERS.admin}`, { role: 'OWNER' });
   check('The last admin cannot be removed', demote.body.error, 'LAST_ADMIN');
+});
+
+await story('The dashboards show the same money as the ledger', async () => {
+  await pairBoth();
+  const admin = as(call, 'admin');
+  const owner = as(call, 'koshiOwner');
+  const uid = REGULAR.tagSerial;
+  // A day of its own, long before the other stories. Midnight in Nepal is the edge.
+  const day = addDays(nepalDay(new Date()), -40);
+  const at = (hour: number, minute: number) =>
+    new Date(yesterday(hour, minute).getTime() - 39 * 24 * 60 * 60_000);
+  const clearing = async (after: string) =>
+    (await admin<ClearingResponse>('GET', `/clearing?after=${after}`)).body;
+  const summary = async (from: string, to: string) =>
+    (await owner<OwnerSummary>('GET', `/summary?from=${from}&to=${to}`)).body;
+  const start = (await admin<ClearingResponse>('GET', '/clearing')).body.nextAfter;
+
+  await sync(call, bus.token, [
+    tapAt(at(23, 59), 'ON', uid, 0),
+    tapAt(at(24, 20), 'OFF', uid, 4),
+    tapAt(at(24, 21), 'ON', uid, 0),
+    tapAt(at(24, 40), 'OFF', uid, 18),
+  ]);
+  const { byDay } = await summary(day, addDays(day, 1));
+  check('A ride from 23:59 and one from 00:21 fall on two days', byDay.map((d) => rupees(d.earningsPaisa)), [
+    24, 44,
+  ]);
+
+  const news = await clearing(start);
+  check('The clearing page is sent both, though they are 40 days old', news.trips.length, 2);
+  check('And nothing the next time it asks', (await clearing(news.nextAfter)).trips, []);
+  check('The whole ledger adds up to zero', news.ledger, { sumPaisa: 0, balanced: true });
+
+  const otherRun = { tripClientId: 'shift-trip-2' };
+  await sync(call, bus.token, [tapAt(at(12, 0), 'ON', uid, 0, otherRun)]);
+  await admin('POST', '/close-forgotten-trips');
+  await sync(call, bus.token, [tapAt(at(13, 0), 'OFF', uid, 4, otherRun)]);
+  const { totals } = await summary(day, day);
+  check('A charge that was reversed is not counted twice', [totals.trips, rupees(totals.earningsPaisa)], [
+    2, 48,
+  ]);
+  const [corrected] = (await clearing(news.nextAfter)).trips;
+  const detail = (await admin<TripDetail>('GET', `/trips/${corrected.id}`)).body;
+  check('The trip shows its charge, the reversal and the new charge', detail.ledger.map((t) => t.kind), [
+    'FARE',
+    'REVERSAL',
+    'FARE',
+  ]);
+
+  const { text } = (await owner<BriefingResponse>('GET', `/briefing?date=${day}`)).body;
+  check(
+    'The Nepali briefing says the same as the summary',
+    text,
+    `${nepaliDigits(day)} मा २ ट्रिप भयो, कुल आम्दानी ${nepaliRupees(totals.earningsPaisa)}, चालक हिस्सा ${nepaliRupees(totals.driverPaisa)}`,
+  );
+  console.log(`        ${text}`);
 });
 
 await close();

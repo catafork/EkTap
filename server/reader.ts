@@ -75,6 +75,9 @@ import { giveBackTry, takeTry } from './signInTries.js';
 /** The phone's fare table has no "above the top slab" field, so that fare becomes a last slab this far out. */
 const OPEN_ENDED_SLAB_KM = 1_000_000;
 
+/** Names the database lock that settleTrip takes. Any number no other lock uses. */
+const SETTLE_LOCK = 1;
+
 type ReaderDevice = {
   id: string;
   driverId: string;
@@ -248,6 +251,7 @@ async function settleTrip(
     farePaisa: number;
   },
 ): Promise<void> {
+  // ledger_transactions.trip_id is read out of this key.
   const fareKey = `fare:${trip.id}`;
   const correcting = trip.status === 'AUTO_CLOSED';
   if (correcting) {
@@ -257,11 +261,21 @@ async function settleTrip(
       .where(eq(ledgerTransactions.idempotencyKey, fareKey));
     await reverseTransaction(db, charged.id);
   }
+  await postFare(db, trip, outcome.farePaisa, correcting ? `${fareKey}:corrected` : fareKey);
+
+  // Held until this is committed, so trips become visible in the order of their
+  // numbers. Without it a page asking for what came after 7 could be shown 9
+  // before 8 is committed, and would then never ask for 8.
+  await db.execute(sql`select pg_advisory_xact_lock(${SETTLE_LOCK}, 0)`);
   await db
     .update(trips)
-    .set({ ...outcome, discountPaisa: outcome.fullFarePaisa - outcome.farePaisa })
+    .set({
+      ...outcome,
+      discountPaisa: outcome.fullFarePaisa - outcome.farePaisa,
+      settledAt: sql`clock_timestamp()`,
+      settleNumber: sql`nextval('trip_settle_number')`,
+    })
     .where(eq(trips.id, trip.id));
-  await postFare(db, trip, outcome.farePaisa, correcting ? `${fareKey}:corrected` : fareKey);
 }
 
 /** Close a trip at this tap's odometer and position, charge it, and return the fare. */

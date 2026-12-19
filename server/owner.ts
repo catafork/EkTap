@@ -6,7 +6,7 @@
  * exist, so nobody can find out what other operators have.
  */
 
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import type { Column, SQL } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
 import { Router } from 'express';
@@ -14,13 +14,16 @@ import type { Response } from 'express';
 import type {
   AddDriverRequest,
   AddVehicleRequest,
+  BriefingResponse,
   EditVehicleRequest,
   OwnerDriver,
   OwnerOperator,
   OwnerPhone,
   OwnerRoute,
+  OwnerSummary,
   OwnerVehicle,
   Page,
+  TripRecord,
 } from '../shared/api.js';
 import { NAME_MAX_LENGTH, PLATE_MAX_LENGTH } from './config.js';
 import type { Db } from './db/client.js';
@@ -30,14 +33,16 @@ import {
   operators,
   routes,
   splitRules,
+  trips,
   vehicleKindEnum,
   vehicles,
 } from './db/schema.js';
 import { ApiProblem, causeOf } from './errors.js';
 import { hasId, newShortId } from './ids.js';
-import { badRequest, requireOneOf, requireText } from './input.js';
+import { badRequest, readDays, requireOneOf, requireText } from './input.js';
 import type { Unchecked } from './input.js';
 import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
+import { getBriefing, getSummary, selectTrips, tripRecord } from './reports.js';
 
 /** No 0, O, 1, I or L, which are easy to mix up when a code is read out. */
 const CODE_LETTERS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -290,6 +295,45 @@ export function ownerRouter(db: Db): Router {
     const { id } = await getPhone(res, req.params.id);
     await db.update(devices).set({ status: 'REVOKED' }).where(eq(devices.id, id));
     res.json(await getPhone(res, id));
+  });
+
+  // ---- Reports ----
+
+  router.get('/summary', async (req, res: Response<OwnerSummary>) => {
+    res.json(await getSummary(db, (id) => mine(res, id), readDays(req.query)));
+  });
+
+  router.get('/briefing', async (req, res: Response<BriefingResponse>) => {
+    const { date } = req.query;
+    res.json(await getBriefing(db, (id) => mine(res, id), readDays({ from: date, to: date })));
+  });
+
+  router.get('/trips', async (req, res: Response<Page<TripRecord>>) => {
+    const { limit, after } = readPage(req.query);
+    const { from, to, vehicleId, driverId } = req.query;
+    const days = from === undefined && to === undefined ? null : readDays({ from, to });
+    const vehicle = vehicleId === undefined ? null : await getVehicle(res, String(vehicleId));
+    const driver = driverId === undefined ? null : await getDriver(res, String(driverId));
+    const order = newestFirst(trips.startedAt, trips.id);
+    const ids = db
+      .select({ id: trips.id })
+      .from(trips)
+      .where(
+        and(
+          mine(res, trips.operatorId),
+          days === null ? undefined : gte(trips.startedAt, days.start),
+          days === null ? undefined : lt(trips.startedAt, days.end),
+          vehicle === null ? undefined : eq(trips.vehicleId, vehicle.id),
+          driver === null ? undefined : eq(trips.driverId, driver.id),
+          afterNewest(trips.startedAt, trips.id, after),
+        ),
+      )
+      .orderBy(...order)
+      .limit(limit + 1);
+    const rows = await selectTrips(db, ids).orderBy(...order);
+    res.json(
+      toPage(rows, limit, ({ trip }) => [trip.startedAt.toISOString(), trip.id], tripRecord),
+    );
   });
 
   return router;

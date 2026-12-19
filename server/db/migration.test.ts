@@ -3,6 +3,7 @@
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/pglite';
 import { migrate } from 'drizzle-orm/pglite/migrator';
 import { expect, it } from 'vitest';
@@ -16,6 +17,7 @@ import {
   devices,
   drivers,
   ledgerEntries,
+  ledgerTransactions,
   operators,
   trips,
   vehicles,
@@ -41,8 +43,11 @@ const OLD_ROWS = `
   insert into reader_events (client_id, type, status, card_uid, device_id, shift_trip_id, odometer_metres, tapped_at, received_at) values
     (gen_random_uuid(), 'ON', 'ACCEPTED', '04A22B1C', 'RAM-1', 'S1', 0, now(), '2026-06-01'),
     (gen_random_uuid(), 'ON', 'ACCEPTED', '04A22B1C', 'SITA-1', 'S2', 0, now(), '2026-06-02');
+  insert into trips (id, card_id, vehicle_id, operator_id, route_id, device_id, shift_trip_id, tier, group_size, started_at, ended_at, status) values
+    ('T2', 'C1', 'BUS-1', 'FLEET', 'R1', 'RAM-1', 'S2', 'REGULAR', 1, '2026-06-01', '2026-06-01', 'CLOSED'),
+    ('T3', 'C1', 'BUS-1', 'FLEET', 'R1', 'RAM-1', 'S3', 'REGULAR', 1, '2026-05-01', '2026-05-01', 'CLOSED');
   insert into ledger_transactions (id, kind, idempotency_key) values
-    ('00000000-0000-4000-8000-00000000000a', 'FARE', 'fare:a'),
+    ('00000000-0000-4000-8000-00000000000a', 'FARE', 'fare:T2'),
     ('00000000-0000-4000-8000-00000000000b', 'FARE', 'fare:b');
   insert into ledger_entries (transaction_id, account, card_id, device_id, amount_paisa) values
     ('00000000-0000-4000-8000-00000000000a', 'CARD_FLOAT', 'C1', null, -700),
@@ -80,7 +85,14 @@ it('gives every old phone, trip and wage a driver', async () => {
   const phones = await db.select().from(devices).orderBy(devices.id);
   expect(phones.map((phone) => phone.driverId)).toEqual([ram.id, ram.id, sita.id]);
   expect(phones.map((phone) => phone.revokedAt !== null)).toEqual([false, true, false]);
-  expect((await db.select().from(trips))[0].driverId).toBe(ram.id);
+  const rides = await db.select().from(trips).orderBy(trips.id);
+  expect(rides.map((trip) => trip.driverId)).toEqual([ram.id, ram.id, ram.id]);
+  // T1 is open. T3 was free and ended long before T2 was charged.
+  expect(rides.map((trip) => trip.settleNumber)).toEqual([null, 2, 1]);
+  const charges = await db.select().from(ledgerTransactions).orderBy(ledgerTransactions.id);
+  expect(charges.map((charge) => charge.tripId)).toEqual(['T2', 'b']);
+  const next = await db.execute(sql`select nextval('trip_settle_number')::int as number`);
+  expect(next.rows).toEqual([{ number: 3 }]);
 
   // The ledger rows still name phones. Ram's total takes in both of his.
   const wages = (await db.select().from(ledgerEntries)).filter((row) => row.account === 'DRIVER_PAYABLE');

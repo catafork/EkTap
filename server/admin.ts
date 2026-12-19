@@ -10,6 +10,7 @@ import type {
   AdminRoute,
   AssignOwnerRequest,
   ChangeRoleRequest,
+  ClearingResponse,
   CreateFareTableRequest,
   CreateOperatorRequest,
   CreateRouteRequest,
@@ -21,6 +22,7 @@ import type {
   ReplaceStopsRequest,
   RouteDetail,
   RouteStopInput,
+  TripDetail,
 } from '../shared/api.js';
 import { metresAlongRoute } from '../shared/distance.js';
 import { findFareTable } from '../shared/fares.js';
@@ -51,6 +53,7 @@ import {
 } from './input.js';
 import type { Unchecked } from './input.js';
 import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
+import { getClearing, getTripDetail, readAfter } from './reports.js';
 
 // ---- Operators ----
 
@@ -225,6 +228,15 @@ function adminFareTable(row: typeof fareTables.$inferSelect): AdminFareTable {
 
 export function adminRouter(db: Db): Router {
   const router = Router();
+
+  router.get('/clearing', async (req, res: Response<ClearingResponse>) => {
+    const { limit } = readPage({ limit: req.query.limit });
+    res.json(await getClearing(db, readAfter(req.query.after), limit));
+  });
+
+  router.get('/trips/:id', async (req, res: Response<TripDetail>) => {
+    res.json(await getTripDetail(db, req.params.id));
+  });
 
   router.get('/operators', async (req, res: Response<Page<AdminOperator>>) => {
     const { limit, after } = readPage(req.query);

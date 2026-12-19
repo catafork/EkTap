@@ -1,5 +1,6 @@
 /** Checks on what callers send. Each one throws a 400 that says what is wrong. */
 
+import { addDays, nepalDay, nepalDayStart } from '../shared/nepalTime.js';
 import { ApiProblem } from './errors.js';
 
 /** A request body before anything in it has been checked. */
@@ -46,6 +47,35 @@ export function parseTimestamp(value: unknown): Date | null {
   if (typeof value !== 'string' || !/^\d{4}-\d\d-\d\dT.+(Z|[+-]\d\d:\d\d)$/.test(value)) return null;
   const time = new Date(value);
   return Number.isNaN(time.getTime()) ? null : time;
+}
+
+/** A day in Nepal, like 2026-12-19. */
+export function requireDay(value: unknown, what: string): string {
+  if (typeof value !== 'string' || nepalDayStart(value) === null) {
+    throw badRequest(`${what} must be a date like 2026-12-19.`);
+  }
+  return value;
+}
+
+export type DayRange = {
+  from: string;
+  to: string;
+  /** From the first moment of `from` up to, but not including, the day after `to`. */
+  start: Date;
+  end: Date;
+};
+
+/** ?from= and ?to=, both days included. `to` is today when left out, and `from` is the same as `to`. */
+export function readDays(query: { from?: unknown; to?: unknown }): DayRange {
+  const to = query.to === undefined ? nepalDay(new Date()) : requireDay(query.to, 'to');
+  const from = query.from === undefined ? to : requireDay(query.from, 'from');
+  if (from > to) throw badRequest('from must not be after to.');
+  return {
+    from,
+    to,
+    start: nepalDayStart(from) as Date,
+    end: nepalDayStart(addDays(to, 1)) as Date,
+  };
 }
 
 /** An optional ?search=, as typed. */

@@ -11,6 +11,8 @@ import type { AdminCard, Page } from '../../shared/api';
   `Content-Type: application/json`.
 - Money is integer **paisa**: Rs 24 is `2400`.
 - Times are ISO 8601 in UTC: `2026-12-19T10:00:00.000Z`.
+- Days, like `2026-12-19`, are days in Nepal: from midnight to midnight there,
+  which is 18:15 UTC. `shared/nepalTime.ts` converts between the two.
 - Card ids are uppercase hex: `04A22B1C5D8001`. Where a route takes one,
   colons, spaces, dashes and lowercase are fine too.
 
@@ -61,7 +63,8 @@ Every `/api/sync` route can answer:
 
 ## Lists
 
-Every list under `/api/admin` and `/api/owner` comes in pages (`Page<T>`):
+Every list under `/api/admin` and `/api/owner` comes in pages (`Page<T>`), except
+the trips in `GET /api/admin/clearing`:
 
 - `?limit=` is how many to send: 1 to 100, or 50 when left out.
 - `nextCursor` is `null` on the last page. Otherwise send it back as `?cursor=`
@@ -312,6 +315,126 @@ are accepted and marked for review. Later ones are `rejected`.
 ```
 
 ---
+
+## Admin: clearing and trips
+
+### GET /api/admin/clearing
+
+The latest trips of all operators, and what everyone is owed.
+
+A page that shows this live calls it once without `after`, then every few seconds
+with `after` set to the last `nextAfter`. It then gets only the trips settled
+since, and fresh totals.
+
+Trips come in the order the server settled them, not the order people rode. A
+phone that was offline all day shows up as soon as it syncs. When more trips are
+new than `limit`, the oldest of them come first and the next call brings the
+rest, so none is missed.
+
+A trip is sent **again** when its charge is corrected. Keep trips by `id` and
+replace the old one. Trips that are still open are not sent.
+
+- **Role:** `ADMIN`
+- **Input:** `?after=`, and `?limit=` from 1 to 100, or 50 when left out
+- **Output:** `ClearingResponse`. `totals` and `ledger` always cover everything.
+  If `ledger.balanced` is ever `false`, stop and look: it must always be `true`.
+- **Errors:** none of its own
+
+`GET /api/admin/clearing?after=1041`
+
+```json
+{
+  "trips": [
+    {
+      "id": "Zk3v9TqLw0aXe7RbYc1NhQ",
+      "status": "CLOSED",
+      "startedAt": "2026-12-19T03:15:00.000Z",
+      "endedAt": "2026-12-19T03:40:00.000Z",
+      "settledAt": "2026-12-19T09:58:12.000Z",
+      "operator": { "id": "KOSHI-FLEET", "name": "Koshi Fleet" },
+      "vehicle": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001" },
+      "driver": { "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10", "name": "Sita" },
+      "route": { "id": "DEMO-R1", "name": "Demo route 1" },
+      "distanceMetres": 4000,
+      "fullFarePaisa": 2400,
+      "discountPaisa": 1100,
+      "farePaisa": 1300,
+      "ownerPaisa": 910,
+      "driverPaisa": 390
+    }
+  ],
+  "nextAfter": "1042",
+  "totals": {
+    "cardMoneyPaisa": 41700,
+    "operators": [{ "id": "KOSHI-FLEET", "name": "Koshi Fleet", "owedPaisa": 910 }],
+    "drivers": [
+      {
+        "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10",
+        "name": "Sita",
+        "operatorId": "KOSHI-FLEET",
+        "owedPaisa": 390
+      }
+    ]
+  },
+  "ledger": { "sumPaisa": 0, "balanced": true }
+}
+```
+
+| `status` | Meaning |
+| --- | --- |
+| `OPEN` | Still riding, or the tap out has not synced yet. The money is `null`. |
+| `CLOSED` | Tapped out and charged. A cancelled ride has a fare of 0. |
+| `AUTO_CLOSED` | Nobody tapped out, so the top fare was charged and `distanceMetres` is `null`. The real tap out can still correct it. |
+| `DISPUTED` | Not used yet. |
+
+### GET /api/admin/trips/:id
+
+One trip with its taps and every ledger entry for it, oldest first.
+
+- **Role:** `ADMIN`
+- **Input:** the trip id in the path
+- **Output:** `TripDetail`: the trip as above, and the fields below
+- **Errors:** 404 `UNKNOWN_TRIP`
+
+`GET /api/admin/trips/Zk3v9TqLw0aXe7RbYc1NhQ`, without the fields shown above:
+
+```json
+{
+  "cardUid": "04DE000000000002",
+  "tier": "STUDENT",
+  "groupSize": 1,
+  "taps": [
+    {
+      "clientId": "0b8f6a52-3f0e-4a57-9a55-1c5b7f1f2d11",
+      "type": "ON",
+      "phoneId": "kq0Zr3T1x8uWm5nB7cVd2A",
+      "odometerKm": 12.4,
+      "lat": 27.6934,
+      "lng": 85.2811,
+      "tappedAt": "2026-12-19T03:15:00.000Z",
+      "receivedAt": "2026-12-19T09:58:12.000Z",
+      "clockWrong": false,
+      "needsReview": false
+    }
+  ],
+  "ledger": [
+    {
+      "id": "3d0a5a0e-0d6c-4c5e-9a43-6f1f3a5c7b90",
+      "kind": "FARE",
+      "reversesId": null,
+      "createdAt": "2026-12-19T09:58:12.000Z",
+      "entries": [
+        { "account": "CARD_FLOAT", "holder": "04DE000000000002", "amountPaisa": -1300 },
+        { "account": "OPERATOR_PAYABLE", "holder": "Koshi Fleet", "amountPaisa": 910 },
+        { "account": "DRIVER_PAYABLE", "holder": "Sita", "amountPaisa": 390 }
+      ]
+    }
+  ]
+}
+```
+
+A corrected trip has three: the first `FARE`, the `REVERSAL` that cancels it, and
+the new `FARE`.
 
 ## Admin: cards
 
@@ -783,7 +906,7 @@ Correct a version that has not started yet.
 { "slabs": [{ "upToKm": 5, "farePaisa": 2800 }], "aboveTopSlabPaisa": 5500 }
 ```
 
-## Admin: trips
+## Admin: forgotten trips
 
 ### POST /api/admin/close-forgotten-trips
 
@@ -1012,3 +1135,148 @@ upload the taps it made before this. Revoking twice changes nothing.
 - **Errors:** 404 `UNKNOWN_PHONE`
 
 `POST /api/owner/phones/kq0Zr3T1x8uWm5nB7cVd2A/revoke`
+
+## Owner: reports
+
+How trips are counted, in all of these:
+
+- A trip belongs to the day and hour it **began** in Nepal. One that syncs late
+  still lands on that day, so the figures of a past day can go up.
+- Money comes from the ledger. A charge that was reversed takes itself off again,
+  so a corrected trip counts once.
+- The summary and the briefing count only trips that were paid for. Cancelled and
+  open ones are left out.
+
+### GET /api/owner/summary
+
+Earnings over some days, and how they break down.
+
+- **Role:** `OWNER`
+- **Input:** `?from=` and `?to=`, both days included, up to 366 days. `to` is
+  today when left out, and `from` is the same day as `to`.
+- **Output:** `OwnerSummary`
+- **Errors:** none of its own
+
+`earningsPaisa` is always `ownerPaisa` plus `driverPaisa`. `discountPaisa` is
+what students and seniors were let off, and is not part of earnings. `riders`
+counts different cards, so the riders of two days do not add up to the riders of
+both together.
+
+`byDay` has every day and `byHour` all 24 hours, with zeros where nothing
+happened. `byVehicle` and `byDriver` have only those with trips.
+
+`silentPhones` is about right now, whatever the dates: phones that have not
+synced for over an hour. A driver's earlier phones are left out, unless
+`openTrips` shows that someone boarded with it and never tapped out. A driver's
+last phone stays listed after a shift ends, because the app does not say when
+that is. Revoke a phone to take it off the list.
+
+`GET /api/owner/summary?from=2026-12-18&to=2026-12-19`, with the lists cut short:
+
+```json
+{
+  "from": "2026-12-18",
+  "to": "2026-12-19",
+  "totals": {
+    "earningsPaisa": 420000,
+    "ownerPaisa": 294000,
+    "driverPaisa": 126000,
+    "discountPaisa": 38500,
+    "trips": 48,
+    "riders": 41
+  },
+  "byDay": [
+    {
+      "day": "2026-12-18",
+      "earningsPaisa": 200000,
+      "ownerPaisa": 140000,
+      "driverPaisa": 60000,
+      "discountPaisa": 18000,
+      "trips": 23,
+      "riders": 21
+    }
+  ],
+  "byHour": [
+    {
+      "hour": 8,
+      "earningsPaisa": 96000,
+      "ownerPaisa": 67200,
+      "driverPaisa": 28800,
+      "discountPaisa": 9900,
+      "trips": 11,
+      "riders": 11
+    }
+  ],
+  "byVehicle": [
+    {
+      "id": "DEMO-BUS-1",
+      "plate": "DEMO Kha 2001",
+      "earningsPaisa": 250000,
+      "ownerPaisa": 175000,
+      "driverPaisa": 75000,
+      "discountPaisa": 22000,
+      "trips": 29,
+      "riders": 26
+    }
+  ],
+  "byDriver": [
+    {
+      "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10",
+      "name": "Sita",
+      "earningsPaisa": 250000,
+      "ownerPaisa": 175000,
+      "driverPaisa": 75000,
+      "discountPaisa": 22000,
+      "trips": 29,
+      "riders": 26
+    }
+  ],
+  "silentPhones": [
+    {
+      "id": "kq0Zr3T1x8uWm5nB7cVd2A",
+      "driver": { "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10", "name": "Sita" },
+      "vehicle": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001" },
+      "lastSyncAt": "2026-12-19T06:30:00.000Z",
+      "silentMinutes": 210,
+      "openTrips": 2
+    }
+  ]
+}
+```
+
+### GET /api/owner/trips
+
+The owner's trips, the latest to begin first. Open and cancelled ones too.
+
+- **Role:** `OWNER`
+- **Input:** all optional: `?from=` and `?to=` as in the summary (leave both out
+  for every day), `?vehicleId=`, `?driverId=`, `?limit=`, `?cursor=`
+- **Output:** `Page<TripRecord>`, each trip as in `GET /api/admin/clearing`
+- **Errors:** 404 `UNKNOWN_VEHICLE`, 404 `UNKNOWN_DRIVER`
+
+`GET /api/owner/trips?from=2026-12-19&vehicleId=DEMO-BUS-1`
+
+```json
+{ "items": [], "nextCursor": null }
+```
+
+### GET /api/owner/briefing
+
+One day in a Nepali sentence, to read out or send as a message. The numbers are
+the summary's `trips`, `earningsPaisa` and `driverPaisa`, put into a fixed
+sentence. No AI writes any of it.
+
+- **Role:** `OWNER`
+- **Input:** `?date=`, or today when left out
+- **Output:** `BriefingResponse`. The sentence starts with आज for today, हिजो for
+  yesterday and the date for any other day.
+- **Errors:** none of its own
+
+`GET /api/owner/briefing?date=2026-12-19`
+
+```json
+{
+  "date": "2026-12-19",
+  "text": "आज ४८ ट्रिप भयो, कुल आम्दानी रु. ४,२००, चालक हिस्सा रु. १,२६०"
+}
+```

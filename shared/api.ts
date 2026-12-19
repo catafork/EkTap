@@ -40,6 +40,7 @@ export type ErrorCode =
   | 'UNKNOWN_DRIVER'
   | 'DRIVER_DISABLED'
   | 'UNKNOWN_PHONE'
+  | 'UNKNOWN_TRIP'
   // Cards
   | 'INVALID_CARD_ID'
   | 'INVALID_TIER'
@@ -154,7 +155,85 @@ export type TapStatus = 'accepted' | 'unknown_card' | 'no_open_trip' | 'rejected
 export type TapResult = { clientId: string; status: TapStatus; serverFare?: number };
 export type SyncEventsResponse = { results: TapResult[]; staleClosed: number };
 
+// ---- Trips, for admins and owners ----
+
+export type TripRecord = {
+  id: string;
+  /**
+   * OPEN: still riding, or the tap out has not synced yet. AUTO_CLOSED: nobody
+   * tapped out, and the real tap out can still arrive and change the figures.
+   */
+  status: 'OPEN' | 'CLOSED' | 'AUTO_CLOSED' | 'DISPUTED';
+  startedAt: string;
+  endedAt: string | null;
+  /** When the server charged it. Long after endedAt if the phone was offline. */
+  settledAt: string | null;
+  operator: { id: string; name: string };
+  vehicle: { id: string; plate: string };
+  driver: { id: string; name: string };
+  route: { id: string; name: string };
+  /** Null when nobody knows: the trip is open, or nobody tapped out. */
+  distanceMetres: number | null;
+  /** The money is null while the trip is open. farePaisa is 0 for a cancelled trip. */
+  fullFarePaisa: number | null;
+  discountPaisa: number | null;
+  /** These three are from the ledger, with anything reversed taken off. */
+  farePaisa: number | null;
+  ownerPaisa: number | null;
+  driverPaisa: number | null;
+};
+
 // ---- Admin ----
+
+/** GET /api/admin/clearing?after=&limit= */
+export type ClearingResponse = {
+  /** Newest settled first. A corrected trip is sent again: replace the old one by its id. */
+  trips: TripRecord[];
+  /** Send this back as `after` to get only what was settled since. */
+  nextAfter: string;
+  /** Everything up to now, whatever `after` was. */
+  totals: {
+    cardMoneyPaisa: number;
+    operators: { id: string; name: string; owedPaisa: number }[];
+    drivers: { id: string; name: string; operatorId: string; owedPaisa: number }[];
+  };
+  /** The sum of every entry there is. Anything but 0 means something is badly wrong. */
+  ledger: { sumPaisa: number; balanced: boolean };
+};
+
+/** GET /api/admin/trips/:id */
+export type TripDetail = TripRecord & {
+  cardUid: string;
+  tier: Tier;
+  groupSize: number;
+  taps: {
+    clientId: string;
+    type: TapType;
+    phoneId: string;
+    odometerKm: number;
+    lat: number | null;
+    lng: number | null;
+    tappedAt: string;
+    receivedAt: string;
+    /** The phone's clock could not be right, so receivedAt was used instead of tappedAt. */
+    clockWrong: boolean;
+    /** Uploaded after the phone was revoked. */
+    needsReview: boolean;
+  }[];
+  ledger: {
+    id: string;
+    kind: 'FARE' | 'REVERSAL';
+    /** For a REVERSAL, the transaction it cancels. */
+    reversesId: string | null;
+    createdAt: string;
+    entries: {
+      account: 'CARD_FLOAT' | 'OPERATOR_PAYABLE' | 'DRIVER_PAYABLE';
+      /** Whose account: a card id, an operator's name or a driver's name. */
+      holder: string;
+      amountPaisa: number;
+    }[];
+  }[];
+};
 
 /** POST /api/admin/close-forgotten-trips */
 export type CloseForgottenTripsResponse = { closed: number };
@@ -352,3 +431,46 @@ export type OwnerPhone = {
   lastSyncAt: string | null;
   revokedAt: string | null;
 };
+
+/** Only trips that were paid for count. Money is from the ledger, less anything reversed. */
+export type Figures = {
+  /** All fares. The owner's and drivers' shares add up to it. */
+  earningsPaisa: number;
+  ownerPaisa: number;
+  driverPaisa: number;
+  /** What students and seniors were let off, on top of earnings. */
+  discountPaisa: number;
+  trips: number;
+  /** Different cards. Someone who rides twice is one rider, also when those rides are on two days. */
+  riders: number;
+};
+
+export type SilentPhone = {
+  id: string;
+  driver: { id: string; name: string };
+  vehicle: { id: string; plate: string };
+  /** Null when it has not synced since it was paired. */
+  lastSyncAt: string | null;
+  silentMinutes: number;
+  /** Passengers who boarded with it and have not tapped out yet, as far as the server knows. */
+  openTrips: number;
+};
+
+/** GET /api/owner/summary?from=&to= */
+export type OwnerSummary = {
+  from: string;
+  to: string;
+  totals: Figures;
+  /** Every day asked for, also those without trips. */
+  byDay: ({ day: string } & Figures)[];
+  /** All 24 hours in Nepal, of all the days together. */
+  byHour: ({ hour: number } & Figures)[];
+  /** Those with trips, the highest earnings first. */
+  byVehicle: ({ id: string; plate: string } & Figures)[];
+  byDriver: ({ id: string; name: string } & Figures)[];
+  /** As of now, whatever the dates. The longest silence first. */
+  silentPhones: SilentPhone[];
+};
+
+/** GET /api/owner/briefing?date= */
+export type BriefingResponse = { date: string; text: string };

@@ -9,9 +9,9 @@ import type {
   OwnerVehicle,
   Page,
 } from '../shared/api.js';
-import { DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
-import { devices, drivers, operators, vehicles } from './db/schema.js';
-import { as, pair, startTestApi } from './testApi.js';
+import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
+import { devices, drivers, operators, trips, vehicles } from './db/schema.js';
+import { as, pair, startTestApi, sync, tapAt } from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const KOSHI = 'KOSHI-FLEET';
@@ -35,12 +35,21 @@ describe('one owner and another owner’s things', () => {
   async function startWithPhones() {
     const started = await start();
     const { call, db } = started;
-    const rowsOf = async (operatorId: string, code: string, vehicleId: string) => ({
-      operatorId,
-      vehicleId,
-      driverId: (await db.select().from(drivers)).find((row) => row.code === code)!.id,
-      phoneId: (await pair(call, vehicleId, code)).deviceId,
-    });
+    const rowsOf = async (operatorId: string, code: string, vehicleId: string) => {
+      const phone = await pair(call, vehicleId, code);
+      const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+      await sync(call, phone.token, [
+        tapAt(minutesAgo(30), 'ON', DEMO_CARDS[0].tagSerial, 0),
+        tapAt(minutesAgo(10), 'OFF', DEMO_CARDS[0].tagSerial, 4),
+      ]);
+      return {
+        operatorId,
+        vehicleId,
+        driverId: (await db.select().from(drivers)).find((row) => row.code === code)!.id,
+        phoneId: phone.deviceId,
+        tripId: (await db.select().from(trips)).find((row) => row.operatorId === operatorId)!.id,
+      };
+    };
     return {
       ...started,
       things: {
@@ -52,12 +61,15 @@ describe('one owner and another owner’s things', () => {
 
   type Things = Awaited<ReturnType<typeof startWithPhones>>['things']['koshiOwner'];
 
-  /** Every owner route, aimed at someone else's thing. null: a list, which must not show it. */
+  /** Every owner route, aimed at someone else's thing. null: it takes none, and must not show any. */
   const ATTEMPTS: Record<string, null | ((them: Things) => { path: string; body?: object; error: string })> = {
     'GET /operators': null,
     'GET /vehicles': null,
     'GET /drivers': null,
     'GET /phones': null,
+    'GET /trips': null,
+    'GET /summary': null,
+    'GET /briefing': null,
     // Shared by all owners, so there is nothing to hide. Checked to name no operator.
     'GET /routes': null,
     'POST /vehicles': (them) => ({
@@ -119,9 +131,9 @@ describe('one owner and another owner’s things', () => {
     for (const [route, attempt] of Object.entries(ATTEMPTS)) {
       const [method, listPath] = route.split(' ');
       if (attempt === null) {
-        const { status, body } = await request<Page<object>>(method, listPath);
+        const { status, body } = await request<Partial<Page<object>>>(method, listPath);
         expect(status, route).toBe(200);
-        expect(body.items.length, route).toBeGreaterThan(0);
+        if (body.items !== undefined) expect(body.items.length, route).toBeGreaterThan(0);
         for (const id of Object.values(them)) expect(JSON.stringify(body), route).not.toContain(id);
         continue;
       }
@@ -130,7 +142,13 @@ describe('one owner and another owner’s things', () => {
       expect(theirs, route).toMatchObject({ status: 404, body: { error } });
 
       // The answer for something that never existed is the same, word for word.
-      const nothing = attempt({ operatorId: 'x', vehicleId: 'x', driverId: 'x', phoneId: 'x' });
+      const nothing = attempt({
+        operatorId: 'x',
+        vehicleId: 'x',
+        driverId: 'x',
+        phoneId: 'x',
+        tripId: 'x',
+      });
       expect(await request(method, nothing.path, nothing.body), route).toEqual(theirs);
     }
     expect(await everything()).toEqual(before);
@@ -161,7 +179,7 @@ describe('one owner and another owner’s things', () => {
 it('gives an owner with no operator empty lists', async () => {
   const { db, koshi } = await start();
   await db.update(operators).set({ ownerId: null });
-  for (const path of ['/operators', '/vehicles', '/drivers', '/phones']) {
+  for (const path of ['/operators', '/vehicles', '/drivers', '/phones', '/trips']) {
     expect(await koshi('GET', path)).toEqual({ status: 200, body: { items: [], nextCursor: null } });
   }
 });

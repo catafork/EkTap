@@ -19,6 +19,7 @@ import {
   integer,
   jsonb,
   pgEnum,
+  pgSequence,
   pgTable,
   primaryKey,
   text,
@@ -248,6 +249,9 @@ export const unknownCards = pgTable(
   (table) => [index('unknown_cards_last_seen').on(table.lastSeenAt)],
 ).enableRLS();
 
+/** Numbers trips in the order they were settled. See settleTrip in server/reader.ts. */
+export const tripSettleNumber = pgSequence('trip_settle_number');
+
 export const trips = pgTable(
   'trips',
   {
@@ -288,6 +292,10 @@ export const trips = pgTable(
     fullFarePaisa: paisa('full_fare_paisa'),
     discountPaisa: paisa('discount_paisa'),
     farePaisa: paisa('fare_paisa'),
+    /** When the server last charged the trip, which can be long after it ended. */
+    settledAt: time('settled_at'),
+    /** Goes up with each settlement, so a page can ask for what is new. A correction gets a new one. */
+    settleNumber: bigint('settle_number', { mode: 'number' }),
   },
   (table) => [
     check('trips_group_size', sql`${table.groupSize} >= 1`),
@@ -296,7 +304,8 @@ export const trips = pgTable(
       sql`${table.farePaisa} = ${table.fullFarePaisa} - ${table.discountPaisa}`,
     ),
     index('trips_card').on(table.cardId),
-    index('trips_operator').on(table.operatorId),
+    index('trips_operator_started').on(table.operatorId, table.startedAt),
+    uniqueIndex('trips_settle_number').on(table.settleNumber),
     uniqueIndex('trips_one_open_per_run')
       .on(table.cardId, table.deviceId, table.shiftTripId)
       .where(sql`${table.status} = 'OPEN'`),
@@ -452,16 +461,27 @@ export const anomalies = pgTable('anomalies', {
  * The ledger. Written only by server/ledger.ts. A trigger in the
  * append_only_ledger migration rejects every update and delete.
  */
-export const ledgerTransactions = pgTable('ledger_transactions', {
-  id: uuid('id').primaryKey().defaultRandom(),
-  kind: ledgerKindEnum('kind').notNull(),
-  idempotencyKey: text('idempotency_key').notNull().unique(),
-  /** The transaction this one cancels out. Unique, so nothing is reversed twice. */
-  reversesId: uuid('reverses_id')
-    .unique()
-    .references((): AnyPgColumn => ledgerTransactions.id),
-  createdAt: time('created_at').notNull().defaultNow(),
-}).enableRLS();
+export const ledgerTransactions = pgTable(
+  'ledger_transactions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: ledgerKindEnum('kind').notNull(),
+    idempotencyKey: text('idempotency_key').notNull().unique(),
+    /** The transaction this one cancels out. Unique, so nothing is reversed twice. */
+    reversesId: uuid('reverses_id')
+      .unique()
+      .references((): AnyPgColumn => ledgerTransactions.id),
+    /**
+     * The trip a fare is for, read out of its key "fare:<trip id>". Generated, as
+     * rows here can never be updated. A reversal finds its trip through reversesId.
+     */
+    tripId: text('trip_id').generatedAlwaysAs(
+      sql`case when kind = 'FARE' then split_part(idempotency_key, ':', 2) end`,
+    ),
+    createdAt: time('created_at').notNull().defaultNow(),
+  },
+  (table) => [index('ledger_transactions_trip').on(table.tripId)],
+).enableRLS();
 
 export const ledgerEntries = pgTable(
   'ledger_entries',
@@ -494,5 +514,13 @@ export const ledgerEntries = pgTable(
     index('ledger_entries_operator').on(table.operatorId),
     index('ledger_entries_device').on(table.deviceId),
     index('ledger_entries_driver').on(table.driverId),
+    // Holds all that the clearing totals read, so they never have to open the table itself.
+    index('ledger_entries_totals').on(
+      table.account,
+      table.operatorId,
+      table.driverId,
+      table.deviceId,
+      table.amountPaisa,
+    ),
   ],
 ).enableRLS();
