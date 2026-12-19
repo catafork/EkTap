@@ -64,7 +64,12 @@ interface EkTapApi {
 
         fun normalizeBaseUrl(url: String): String {
             val trimmed = url.trim().ifEmpty { DEFAULT_SERVER }
-            val withScheme = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "http://$trimmed"
+            val withScheme = when {
+                trimmed.startsWith("http://") || trimmed.startsWith("https://") -> trimmed
+                // A typed address without a scheme: plain http only to this computer or the LAN.
+                isLocalHost(trimmed.substringBefore('/').substringBeforeLast(':')) -> "http://$trimmed"
+                else -> "https://$trimmed"
+            }
             return if (withScheme.endsWith("/")) withScheme else "$withScheme/"
         }
 
@@ -77,6 +82,10 @@ interface EkTapApi {
             return a == 127 || a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
         }
 
-        const val DEFAULT_SERVER = "http://127.0.0.1:3001/api"
+        /** The hosted EkTap server. */
+        const val DEFAULT_SERVER = "https://ektap-two.vercel.app/api"
+
+        /** The default before the server was hosted; it only worked over a USB cable. */
+        const val OLD_LOCAL_DEFAULT = "http://127.0.0.1:3001/api"
     }
 }
