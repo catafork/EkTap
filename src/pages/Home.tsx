@@ -63,19 +63,23 @@ export function Home() {
           </div>
         </div>
 
-        <div className={`${panel} relative overflow-hidden bg-primary text-on-primary shadow-lg`}>
-          <div className="absolute -right-16 -top-16 size-56 rounded-full bg-on-primary/10" />
-          <div className="absolute -bottom-20 -left-10 size-48 rounded-full bg-on-primary/5" />
+        <div
+          className={`${panel} relative overflow-hidden bg-linear-135 from-[#0b57d0] to-[#1a73e8] text-white shadow-xl shadow-[#0b57d0]/30 ring-1 ring-white/10`}
+        >
+          <div className="absolute -right-16 -top-16 size-56 rounded-full bg-white/10" />
+          <div className="absolute -bottom-20 -left-10 size-48 rounded-full bg-white/5" />
           <div className="relative space-y-10">
             <div className="flex items-center justify-between">
               <span className="text-lg font-medium">EkTap card</span>
-              <Logo className="size-10" />
+              <span className="flex size-10 items-center justify-center rounded-full bg-white/15 ring-1 ring-white/25">
+                <Logo className="size-10" tone="onBrand" />
+              </span>
             </div>
             <div>
-              <p className="text-sm opacity-80">Fares from</p>
+              <p className="text-sm text-white/85">Fares from</p>
               <p className="text-5xl font-medium">{rupees(fares.slabs[0].farePaisa)}</p>
             </div>
-            <p className="text-sm opacity-80">No name, no number. Just tap.</p>
+            <p className="text-sm text-white/85">No name, no number. Just tap.</p>
           </div>
         </div>
       </section>
