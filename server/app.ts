@@ -5,6 +5,7 @@ import { authenticate, requireRole } from './auth.js';
 import type { VerifyToken } from './auth.js';
 import type { Db } from './db/client.js';
 import { profiles } from './db/schema.js';
+import { ownerRouter } from './owner.js';
 import { closeForgottenTrips, readerRouter } from './reader.js';
 import { walletRouter } from './wallet.js';
 
@@ -32,6 +33,7 @@ export function createApp(db: Db, verifyToken: VerifyToken) {
   app.use('/api/admin', signedIn, requireRole('ADMIN'));
 
   app.use('/api/wallet', walletRouter(db));
+  app.use('/api/owner', ownerRouter(db));
 
   app.post('/api/admin/close-forgotten-trips', async (_req, res) => {
     res.json({ closed: await closeForgottenTrips(db, new Date()) });
