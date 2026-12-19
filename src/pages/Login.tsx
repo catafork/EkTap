@@ -1,182 +1,136 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
-import { Eye, EyeOff, Loader2 } from 'lucide-react';
-import type { Role } from '../../shared/roles';
+import { useNavigate, useSearchParams } from 'react-router';
+import { Loader2 } from 'lucide-react';
 import { fetchRole, supabase } from '@/auth/supabase';
+import { Button } from '@/components/Button';
 import { GoogleButton } from '@/components/GoogleButton';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Logo } from '@/Logo';
+import { Field, Notice, Segmented, textOf, TextInput } from '@/components/kit';
+import { HOME } from '@/components/PublicLayout';
 
-const HOME: Record<Role, string> = {
-  PASSENGER: '/wallet',
-  OWNER: '/owner',
-  ADMIN: '/admin',
-};
+const MODES = [
+  ['signin', 'Sign in'],
+  ['signup', 'New account'],
+] as const;
+type Mode = (typeof MODES)[number][0];
 
-type Mode = 'signin' | 'signup';
+const PASSWORD_MIN_LENGTH = 6;
 
-/** Supabase's error messages, in plain words. */
-function friendly(message: string): string {
-  if (/invalid login credentials/i.test(message)) return 'Wrong email or password.';
-  if (/already registered|already exists/i.test(message))
-    return 'That email already has an account. Sign in instead.';
-  if (/email not confirmed/i.test(message))
-    return 'Confirm your email first: open the link we sent you.';
-  if (/password/i.test(message) && /6|short|weak/i.test(message))
-    return 'Use a password with at least 6 characters.';
+/** Supabase's messages, in plain words that say what to do. */
+function inPlainWords(message: string): string {
+  if (/invalid login credentials/i.test(message)) return 'That email and password do not match.';
+  if (/already registered|already exists/i.test(message)) {
+    return 'That email already has an account. Choose Sign in.';
+  }
+  if (/email not confirmed/i.test(message)) return 'Open the link we sent to your email first.';
   return message;
 }
 
 export function Login() {
   const [params] = useSearchParams();
-  const [mode, setMode] = useState<Mode>(params.get('mode') === 'signup' ? 'signup' : 'signin');
-  const [showPassword, setShowPassword] = useState(false);
-  const [message, setMessage] = useState('');
-  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
+  const [mode, setMode] = useState<Mode>(params.get('mode') === 'signup' ? 'signup' : 'signin');
+  const [isShown, setIsShown] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const [sentTo, setSentTo] = useState('');
 
   async function goHome() {
     const role = await fetchRole();
-    if (role === null) setMessage('The server did not accept this login.');
-    else navigate(HOME[role], { replace: true });
+    if (role === null) setProblem('The server did not accept this login. Sign in again.');
+    else navigate(HOME[role].path, { replace: true });
   }
 
-  // Back from Google, or already signed in: go straight to this account's page.
+  // Back from Google, or already signed in: there is nothing to fill in.
   useEffect(() => {
     void supabase.auth.getSession().then(({ data }) => {
-      if (data.session !== null)
-        void goHome().catch(() => setMessage('Could not reach the server. Try again.'));
+      if (data.session === null) return;
+      fetchRole().then(
+        (role) => role !== null && navigate(HOME[role].path, { replace: true }),
+        () => setProblem('Could not reach the server. Try again in a minute.'),
+      );
     });
-  }, []);
+  }, [navigate]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    const credentials = {
-      email: String(form.get('email')).trim(),
-      password: String(form.get('password')),
-    };
+    const login = { email: textOf(form, 'email'), password: String(form.get('password')) };
     setBusy(true);
-    setMessage('');
+    setProblem('');
+    setSentTo('');
     try {
       const { data, error } =
         mode === 'signup'
-          ? await supabase.auth.signUp(credentials)
-          : await supabase.auth.signInWithPassword(credentials);
-      if (error) setMessage(friendly(error.message));
-      else if (data.session === null)
-        setMessage(`We sent a link to ${credentials.email}. Open it, then sign in here.`);
+          ? await supabase.auth.signUp(login)
+          : await supabase.auth.signInWithPassword(login);
+      if (error) setProblem(inPlainWords(error.message));
+      else if (data.session === null) setSentTo(login.email);
       else await goHome();
     } catch {
-      setMessage('Could not reach the server. Try again.');
+      setProblem('Could not reach the server. Try again in a minute.');
     } finally {
       setBusy(false);
     }
   }
 
-  const creating = mode === 'signup';
-
+  const isNew = mode === 'signup';
   return (
-    <div className="mx-auto flex max-w-sm flex-col items-center py-4 sm:py-10">
-      <Link to="/" className="mb-8 flex items-center gap-2.5 text-xl font-semibold tracking-tight">
-        <Logo className="size-9" />
-        EkTap
-      </Link>
-      <Card className="w-full">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">
-            {creating ? 'Create your account' : 'Welcome back'}
-          </CardTitle>
-          <CardDescription>
-            {creating
-              ? 'Top up your card and see every ride. It takes a few seconds.'
-              : 'Sign in to your wallet, your buses or the admin console.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-5">
-          <Tabs
-            value={mode}
-            onValueChange={(value) => {
-              setMode(value as Mode);
-              setMessage('');
-            }}
-          >
-            <TabsList className="grid w-full grid-cols-2">
-              <TabsTrigger value="signin">Sign in</TabsTrigger>
-              <TabsTrigger value="signup">Create account</TabsTrigger>
-            </TabsList>
-          </Tabs>
-
-          <GoogleButton onError={setMessage} />
-
-          <form onSubmit={submit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                placeholder="you@example.com"
-                required
-                className="h-11"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete={creating ? 'new-password' : 'current-password'}
-                  minLength={creating ? 6 : undefined}
-                  placeholder={creating ? 'At least 6 characters' : ''}
-                  required
-                  className="h-11 pr-11"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((shown) => !shown)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center text-muted-foreground hover:text-foreground"
-                >
-                  {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-                </button>
-              </div>
-            </div>
-            <Button type="submit" disabled={busy} className="h-11 w-full text-[15px]">
-              {busy && <Loader2 className="size-4 animate-spin" />}
-              {creating ? 'Create account' : 'Sign in'}
-            </Button>
-          </form>
-
-          {message !== '' && (
-            <Alert role="status">
-              <AlertDescription>{message}</AlertDescription>
-            </Alert>
-          )}
-        </CardContent>
-      </Card>
-      <p className="mt-6 text-center text-sm text-muted-foreground">
-        {creating ? 'Already have an account? ' : 'New to EkTap? '}
-        <button
-          type="button"
-          onClick={() => {
-            setMode(creating ? 'signin' : 'signup');
-            setMessage('');
-          }}
-          className="font-medium text-primary underline-offset-4 hover:underline"
+    <div className="mx-auto max-w-sm space-y-6 py-10 sm:py-16">
+      <title>{isNew ? 'New account · EkTap' : 'Sign in · EkTap'}</title>
+      <h1 className="text-3xl font-bold tracking-tight">{isNew ? 'Get your card' : 'Welcome back'}</h1>
+      <Segmented
+        label="Sign in or make an account"
+        options={MODES}
+        value={mode}
+        onChange={(value) => {
+          setMode(value);
+          setProblem('');
+        }}
+      />
+      <GoogleButton onError={setProblem} />
+      <form onSubmit={submit} className="space-y-4">
+        <Field label="Email">
+          <TextInput id="email" name="email" type="email" autoComplete="email" required className="md:h-11" />
+        </Field>
+        <Field
+          label="Password"
+          hint={isNew ? `At least ${PASSWORD_MIN_LENGTH} characters.` : undefined}
         >
-          {creating ? 'Sign in' : 'Create an account'}
-        </button>
-      </p>
+          <TextInput
+            id="password"
+            name="password"
+            type={isShown ? 'text' : 'password'}
+            autoComplete={isNew ? 'new-password' : 'current-password'}
+            minLength={isNew ? PASSWORD_MIN_LENGTH : undefined}
+            required
+            className="md:h-11"
+          />
+        </Field>
+        <label className="flex h-11 items-center gap-2.5 text-sm">
+          <input
+            type="checkbox"
+            checked={isShown}
+            onChange={(event) => setIsShown(event.target.checked)}
+            className="size-5 accent-primary"
+          />
+          Show the password
+        </label>
+        <Button type="submit" size="lg" disabled={busy} className="w-full md:h-11">
+          {busy && <Loader2 className="animate-spin" />}
+          {isNew ? 'Make my account' : 'Sign in'}
+        </Button>
+      </form>
+      {problem !== '' && <Notice tone="bad">{problem}</Notice>}
+      {sentTo !== '' && (
+        <Notice>We sent a link to {sentTo}. Open it, and then sign in here.</Notice>
+      )}
+      {isNew && (
+        <p className="text-sm text-muted-foreground">
+          Every account starts as a passenger’s. Bus owners: make one, and ask EkTap to set up your
+          company.
+        </p>
+      )}
     </div>
   );
 }

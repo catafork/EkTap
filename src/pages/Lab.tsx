@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { utf8ByteLength } from '../../shared/bytes';
 import { LAB_PAYLOAD_BYTES, buildLabPayload } from '../../shared/labPayload';
-import { card, filledButton, outlinedButton, pageTitle, panel } from '../ui';
+import { card, filledButton, outlinedButton, pageTitle } from '../ui';
 
 /** How long to wait for the read-back event after a write before calling it a failure. */
 const VERIFY_TIMEOUT_MS = 10_000;
@@ -43,7 +43,7 @@ function firstTextRecord(message: NDEFMessage): string | null {
 
 const RESULT_STYLE: Record<LogEntry['status'], string> = {
   info: '',
-  pass: 'rounded-md bg-success/15 px-2 py-0.5 font-medium text-success',
+  pass: 'rounded-md bg-accent px-2 py-0.5 font-medium text-accent-foreground',
   fail: 'rounded-md bg-destructive/10 px-2 py-0.5 font-medium text-destructive',
 };
 
@@ -241,9 +241,9 @@ export function Lab() {
 
   if (!supported) {
     return (
-      <article className="space-y-6">
+      <article className="space-y-6 py-8">
         <h1 className={pageTitle}>NFC lab</h1>
-        <div className={`${panel} space-y-3 bg-warning text-warning-foreground`}>
+        <div className={`${card} space-y-3 bg-warning text-warning-foreground`}>
           <h2 className="text-xl font-medium">Web NFC is not available</h2>
           <p className="max-w-3xl">
             This browser does not expose <code className="font-mono">NDEFReader</code>, so the lab
@@ -259,7 +259,7 @@ export function Lab() {
   const active = phase !== 'idle';
 
   return (
-    <article className="space-y-6">
+    <article className="space-y-6 py-8">
       <div className="space-y-3">
         <h1 className={pageTitle}>NFC lab</h1>
         <p className="max-w-3xl text-muted-foreground">
@@ -309,7 +309,7 @@ export function Lab() {
         <section className={card}>
           <h2 className="text-lg font-medium">Round trips</h2>
           <ul className="mt-4 grid grid-cols-2 gap-3">
-            <li className="rounded-2xl bg-success/15 p-4 text-success">
+            <li className="rounded-2xl bg-accent p-4 text-accent-foreground">
               <span className="block text-sm font-medium">Passed: </span>
               <span className="text-4xl font-medium">{passed}</span>
             </li>

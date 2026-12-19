@@ -1,94 +1,81 @@
-import { Link } from 'react-router';
-import { APP_DOWNLOAD_URL, APP_VERSION } from '../appDownload';
-import { card, filledButton, pageTitle } from '../ui';
+import { useState } from 'react';
+import { Check, Copy, Download } from 'lucide-react';
+import { APP_DOWNLOAD_URL, APP_VERSION } from '@/appDownload';
+import { Button } from '@/components/Button';
 
-const SETUP = [
+function Address() {
+  const address = `${window.location.origin}/api`;
+  const [copied, setCopied] = useState(false);
+  return (
+    <button
+      type="button"
+      title="Copy"
+      onClick={() => void navigator.clipboard.writeText(address).then(() => setCopied(true))}
+      className="mt-3 inline-flex min-h-11 max-w-full items-center gap-3 rounded-xl bg-accent px-4 py-2 text-left font-mono text-sm break-all text-accent-foreground"
+    >
+      {address}
+      {copied ? <Check className="size-4 shrink-0" /> : <Copy className="size-4 shrink-0" />}
+    </button>
+  );
+}
+
+/** In the order a driver does them, so they are numbered. */
+const STEPS = [
   [
-    'Install the EkTap Conductor app',
-    'Download it above on an Android phone with NFC, then open the file to install it.',
+    'Put the app on your phone',
+    'Download it on an Android phone with NFC and open the file. Android may ask you to allow installs from your browser.',
   ],
-  [
-    'Enter this server and your code',
-    `Under Server address type ${window.location.origin}/api. Then type the code your owner gave you and pick your bus.`,
-  ],
+  ['Type this server address', 'In the app, under Server address. Only the first time.'],
+  ['Type your code', 'The bus owner finds it on their page, next to your name. Then choose your bus.'],
   [
     'Start the trip',
-    'Keep the phone on the bus. Passengers tap to start and tap to stop; the fare is taken on tap-off.',
+    'Passengers hold their card to the back of the phone when they get on, and again when they get off. The fare shows on your screen.',
   ],
-] as const;
-
-const FEATURES = [
-  ['Works with no signal', 'Taps are kept on the phone and sent when it is back online.'],
-  [
-    'Check balance',
-    'Tap a card in Check balance mode to see its balance and number without charging it.',
-  ],
-  ['Today’s earnings', 'The conductor sees the fares taken and their share for the day.'],
 ] as const;
 
 /** The fare reader is the Android app. The browser never reads a card. */
 export function Reader() {
   return (
-    <div className="space-y-10">
-      <div className="max-w-3xl space-y-3">
-        <h1 className={pageTitle}>Conductor app</h1>
-        <p className="text-lg text-muted-foreground">
-          Fares are taken on the conductor’s or driver’s Android phone with the EkTap Conductor app.
-          Passengers tap their EkTap card on it to start and stop a ride.
+    <div className="grid gap-12 pt-6 lg:grid-cols-[1fr_1.2fr] lg:gap-20 lg:pt-10">
+      <title>For drivers · EkTap</title>
+      <div className="space-y-6 lg:sticky lg:top-24 lg:self-start">
+        <h1 className="text-[clamp(2.5rem,8vw,4rem)] leading-none font-extrabold tracking-tight text-balance">
+          Your phone takes the fares
+        </h1>
+        <p className="max-w-md text-lg text-muted-foreground">
+          It measures the road, works out each fare, and keeps going all day without signal. Your share
+          shows as you earn it.
         </p>
-      </div>
-
-      <section className="flex flex-col gap-6 rounded-3xl bg-linear-135 from-[#0b57d0] to-[#1a73e8] p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:p-8">
-        <div className="space-y-1">
-          <h2 className="text-2xl font-medium">Download EkTap Conductor</h2>
-          <p className="text-white/85">
-            Android 8 or newer, with NFC · version {APP_VERSION.slice(1)} · about 20 MB
-          </p>
-          <p className="text-sm text-white/85">
-            Android may ask you to allow installs from your browser the first time.
+        <div>
+          <Button asChild size="lg" className="h-12 px-7 text-base md:h-12">
+            <a href={APP_DOWNLOAD_URL}>
+              <Download />
+              Download the app
+            </a>
+          </Button>
+          <p className="mt-3 text-sm text-muted-foreground">
+            Version {APP_VERSION.slice(1)}. Android 8 or newer, with NFC.
           </p>
         </div>
-        <a
-          href={APP_DOWNLOAD_URL}
-          className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-white px-6 font-medium whitespace-nowrap text-[#0b57d0] transition hover:bg-white/90"
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 fill-current">
-            <path d="M5 20h14v-2H5v2Zm7-3 6-6-1.41-1.41L13 13.17V4h-2v9.17L7.41 9.59 6 11l6 6Z" />
-          </svg>
-          Download the app
-        </a>
-      </section>
-
-      <section className="space-y-4">
-        <h2 className="text-2xl font-semibold tracking-tight">Set up a phone</h2>
-        <ol className="grid gap-4 md:grid-cols-3">
-          {SETUP.map(([title, text], index) => (
-            <li key={title} className={card}>
-              <span className="flex size-10 items-center justify-center rounded-full bg-accent font-medium text-accent-foreground">
-                {index + 1}
-              </span>
-              <h3 className="mt-4 text-lg font-medium">{title}</h3>
-              <p className="mt-1 text-muted-foreground">{text}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      <section className={`${card} grid gap-6 md:grid-cols-3`}>
-        {FEATURES.map(([title, text]) => (
-          <div key={title}>
-            <h3 className="font-medium">{title}</h3>
-            <p className="mt-1 text-muted-foreground">{text}</p>
-          </div>
-        ))}
-      </section>
-
-      <div className="flex flex-wrap items-center gap-4">
-        <Link to="/owner" className={filledButton}>
-          Find your conductor code
-        </Link>
-        <span className="text-muted-foreground">Bus owners: sign in to see it.</span>
       </div>
+
+      <ol className="relative">
+        {STEPS.map(([title, text], index) => (
+          <li key={title} className="relative flex gap-5 pb-10 last:pb-0">
+            {index < STEPS.length - 1 && (
+              <span aria-hidden="true" className="absolute top-5 bottom-0 left-[1.0625rem] w-1.5 bg-accent" />
+            )}
+            <span className="z-10 flex size-10 shrink-0 items-center justify-center rounded-full bg-primary font-display text-lg font-bold text-primary-foreground">
+              {index + 1}
+            </span>
+            <div className="min-w-0 pt-1.5">
+              <h2 className="text-xl font-bold">{title}</h2>
+              <p className="mt-1 max-w-md text-muted-foreground">{text}</p>
+              {index === 1 && <Address />}
+            </div>
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }
