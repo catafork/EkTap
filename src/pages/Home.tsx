@@ -1,6 +1,6 @@
 import { Link } from 'react-router';
 import type { Role } from '../../shared/roles';
-import { APP_DOWNLOAD_URL } from '../appDownload';
+import { APP_DOWNLOAD_URL, PASSENGER_APP_DOWNLOAD_URL } from '../appDownload';
 import { useRole } from '../auth/useRole';
 import { KATHMANDU_VALLEY_DIESEL_PETROL, TIER_DISCOUNT_PERCENT } from '../../shared/fares';
 import { PAISA_PER_RUPEE } from '../../shared/money';
@@ -28,7 +28,7 @@ const AUDIENCES = [
   },
   {
     title: 'Passengers',
-    text: 'Top up your card here on the website, then just tap it on the conductor’s phone. No change needed.',
+    text: 'Top up your card on the website or the EkTap app, then just tap it on the conductor’s phone. No change needed.',
     to: '/wallet',
     action: 'Open my wallet',
   },
@@ -79,6 +79,9 @@ export function Home() {
                 {HOME_PAGE[role].label}
               </Link>
             )}
+            <a href={PASSENGER_APP_DOWNLOAD_URL} className={outlinedButton}>
+              Get the EkTap app
+            </a>
             <a href={APP_DOWNLOAD_URL} className={outlinedButton}>
               Download conductor app
             </a>

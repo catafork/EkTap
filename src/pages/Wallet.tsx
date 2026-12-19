@@ -3,6 +3,7 @@ import type { FormEvent } from 'react';
 import { rupeesToPaisa } from '../../shared/money';
 import { ApiError, post, useApi } from '../api';
 import { cardNumber, dateTime, km, rupees, tierName } from '../format';
+import { PASSENGER_APP_DOWNLOAD_URL } from '../appDownload';
 import { card, compactField, field, filledButton, pageTitle, tonalButton } from '../ui';
 
 type WalletCard = {
@@ -253,6 +254,21 @@ export function Wallet() {
       <p className="rounded-2xl bg-warning-container px-5 py-3 text-sm text-on-surface">
         Demo mode: top-ups add balance without a real payment.
       </p>
+
+      <section className="flex flex-col gap-4 rounded-3xl bg-linear-135 from-[#0b57d0] to-[#1a73e8] p-6 text-white sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h2 className="text-xl font-medium">Top up from your phone</h2>
+          <p className="text-white/85">
+            The EkTap app for Android: sign in with this email and add money in one tap.
+          </p>
+        </div>
+        <a
+          href={PASSENGER_APP_DOWNLOAD_URL}
+          className="inline-flex h-12 shrink-0 items-center justify-center rounded-full bg-white px-6 font-medium whitespace-nowrap text-[#0b57d0] transition hover:bg-white/90"
+        >
+          Get the EkTap app
+        </a>
+      </section>
 
       {data.cards.length > 0 && (
         <div className="grid gap-6 lg:grid-cols-2">
