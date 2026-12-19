@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import type { Role } from '../../shared/roles';
 import { KATHMANDU_VALLEY_DIESEL_PETROL, TIER_DISCOUNT_PERCENT } from '../../shared/fares';
-import { APP_DOWNLOAD_URL, PASSENGER_APP_DOWNLOAD_URL } from '@/appDownload';
+import { APP_DOWNLOAD_URL } from '@/appDownload';
 import { useRole } from '@/auth/useRole';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -54,7 +54,7 @@ const AUDIENCES = [
   {
     icon: Smartphone,
     title: 'Passengers',
-    text: 'Top up in the EkTap app or on the website. Tap any NFC card to make it yours, then just tap on the bus. No change needed.',
+    text: 'Make any new NFC card your bus card, top it up online, and just tap on the bus. Students and seniors apply once and pay less.',
     to: '/login?mode=signup',
     action: 'Create an account',
   },
@@ -68,7 +68,7 @@ const AUDIENCES = [
   {
     icon: BarChart3,
     title: 'Bus owners',
-    text: 'See what every bus earned today, this week and in total, which conductor took each fare, and sign out a lost phone.',
+    text: 'See what every bus and driver earned, set how fares are shared, compare it with a daily lease, and get a statement for every payout.',
     to: '/owner',
     action: 'Open my buses',
   },
@@ -177,9 +177,9 @@ export function Home() {
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="h-12 px-6 text-base">
-              <a href={PASSENGER_APP_DOWNLOAD_URL}>
+              <a href={APP_DOWNLOAD_URL}>
                 <Download />
-                Get the EkTap app
+                Get the conductor app
               </a>
             </Button>
           </div>
@@ -310,19 +310,20 @@ export function Home() {
         <div className="relative overflow-hidden rounded-3xl bg-linear-135 from-[#0b57d0] to-[#4c8df6] p-8 text-white">
           <div className="absolute -right-12 -bottom-12 size-48 rounded-full bg-white/10" />
           <Smartphone className="size-8" />
-          <h3 className="mt-6 text-2xl font-semibold">EkTap</h3>
+          <h3 className="mt-6 text-2xl font-semibold">Your wallet</h3>
           <p className="mt-2 max-w-sm text-white/85">
-            For passengers: tap your card on your phone to top it up, and see every ride.
+            For passengers: top up your card, see every ride, and block it if you lose it. Works in
+            the browser of any phone.
           </p>
           <Button
             asChild
             size="lg"
             className="mt-6 h-11 bg-white px-5 text-[#0b57d0] hover:bg-white/90"
           >
-            <a href={PASSENGER_APP_DOWNLOAD_URL}>
-              <Download />
-              Download for Android
-            </a>
+            <Link to={primary.path}>
+              {primary.label}
+              <ArrowRight />
+            </Link>
           </Button>
         </div>
         <div className="relative overflow-hidden rounded-3xl border bg-card p-8">

@@ -8,8 +8,8 @@ const SETUP = [
     'Download it above on an Android phone with NFC, then open the file to install it.',
   ],
   [
-    'Enter the conductor code',
-    'Your owner sees it on their EkTap page. Then pick your bus and type your name.',
+    'Enter this server and your code',
+    `Under Server address type ${window.location.origin}/api. Then type the code your owner gave you and pick your bus.`,
   ],
   [
     'Start the trip',

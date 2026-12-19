@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { Plus, Smartphone } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import type {
   Checkout,
   OnlineProvider,
@@ -11,7 +11,6 @@ import type {
 } from '../../../shared/api';
 import { PAISA_PER_RUPEE } from '../../../shared/money';
 import { errorText, post, useAction, useApi, useList } from '@/api';
-import { PASSENGER_APP_DOWNLOAD_URL } from '@/appDownload';
 import { Button } from '@/components/ui/button';
 import {
   ActionDialog,
@@ -246,7 +245,7 @@ function AddCard({ reload }: { reload: Reload }) {
         </Button>
       }
       title="Add a card"
-      description="Any new NFC card works. Easiest is to tap it on your phone in the EkTap app."
+      description="Any new NFC card works. A conductor can tap it under Check balance to show its number."
       submit="Add card"
       onSubmit={async (form) => {
         await post('/wallet/cards', { cardUid: textOf(form, 'number'), code: textOf(form, 'code') });
@@ -360,18 +359,10 @@ export function Cards() {
             <Logo className="size-12" />
             <h2 className="text-lg font-semibold">Add your first card</h2>
             <p className="text-muted-foreground">
-              Use the EkTap app to tap any new NFC card, or type its number here. It becomes your bus
-              card straight away.
+              Any new NFC card works. Ask a conductor to tap it under Check balance to see its number,
+              and type that here. It becomes your bus card straight away.
             </p>
-            <div className="flex flex-wrap justify-center gap-2">
-              <AddCard reload={reload} />
-              <Button asChild variant="outline" size="lg">
-                <a href={PASSENGER_APP_DOWNLOAD_URL}>
-                  <Smartphone />
-                  Get the app
-                </a>
-              </Button>
-            </div>
+            <AddCard reload={reload} />
           </div>
         </Panel>
       ) : (

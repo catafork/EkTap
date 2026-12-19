@@ -82,8 +82,8 @@ interface EkTapApi {
             return a == 127 || a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
         }
 
-        /** The hosted EkTap server. */
-        const val DEFAULT_SERVER = "https://ektap-two.vercel.app/api"
+        /** TODO: a placeholder. Fill in this project's own server. Until then it is typed at sign-in. */
+        const val DEFAULT_SERVER = "https://ektap.invalid/api"
 
         /** The default before the server was hosted; it only worked over a USB cable. */
         const val OLD_LOCAL_DEFAULT = "http://127.0.0.1:3001/api"
