@@ -49,13 +49,17 @@ export const KATHMANDU_VALLEY_DIESEL_PETROL: FareTable = {
   aboveTopSlabPaisa: rupeesToPaisa(50),
 };
 
+/**
+ * What a new database starts with. The server charges from its fare_tables
+ * table, which an admin can add to, and never from here.
+ */
 export const FARE_TABLES: readonly FareTable[] = [KATHMANDU_VALLEY_DIESEL_PETROL];
 
 /** The table in force for a region at a given time, or null when none covers it. */
 export function findFareTable(
   region: string,
   atEpochSeconds: EpochSeconds,
-  tables: readonly FareTable[] = FARE_TABLES,
+  tables: readonly FareTable[],
 ): FareTable | null {
   let chosen: FareTable | null = null;
   for (const table of tables) {
@@ -70,7 +74,7 @@ export function findFareTable(
 export function fareTableFor(
   region: string,
   atEpochSeconds: EpochSeconds,
-  tables: readonly FareTable[] = FARE_TABLES,
+  tables: readonly FareTable[],
 ): FareTable {
   const table = findFareTable(region, atEpochSeconds, tables);
   if (table === null) {

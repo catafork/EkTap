@@ -3,7 +3,7 @@
  * balance is the card's CARD_FLOAT account in the ledger, and every fare is
  * worked out here with shared/fares.ts before it is posted.
  *
- *   GET  /api/auth/buses?code=X     buses of the operator whose pairing code is X
+ *   GET  /api/auth/buses?code=X     buses of the operator that the driver with code X works for
  *   POST /api/auth/device           pair a phone with a bus, returns its token
  *   POST /api/sync/events           upload taps, each processed at most once
  *   GET  /api/sync/card/:uid        one card, for a card the phone has not seen
@@ -14,7 +14,20 @@ import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, between, desc, eq, gte, lt, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import { Router } from 'express';
-import type { RequestHandler } from 'express';
+import type { RequestHandler, Response } from 'express';
+import type {
+  ApiError,
+  BusesResponse,
+  PairDeviceRequest,
+  PairDeviceResponse,
+  PhoneCard,
+  StateResponse,
+  SyncEventsResponse,
+  TapEvent,
+  TapResult,
+  TapStatus,
+} from '../shared/api.js';
+import { isCardId, normaliseCardId } from '../shared/cardId.js';
 import { effectiveTier } from '../shared/cardRecord.js';
 import type { Tier } from '../shared/cardRecord.js';
 import { tripDistanceMetres } from '../shared/distance.js';
@@ -26,6 +39,8 @@ import {
   TIER_DISCOUNT_PERCENT,
 } from '../shared/fares.js';
 import type { FareTable } from '../shared/fares.js';
+import { saveUnknownCard, selectCards } from './cards.js';
+import type { Unchecked } from './cards.js';
 import {
   CARD_SYNC_OVERLAP_MS,
   FORGOTTEN_TRIP_MS,
@@ -34,13 +49,14 @@ import {
   READER_MAX_EVENTS_PER_SYNC,
   READER_NEGATIVE_LIMIT_PAISA,
   READER_OFFLINE_RIDE_CAP_PER_DAY,
+  REVOKED_UPLOAD_MS,
 } from './config.js';
 import type { Db } from './db/client.js';
 import {
   anomalies,
   cards,
   devices,
-  ledgerEntries,
+  drivers,
   ledgerTransactions,
   operators,
   readerEvents,
@@ -50,13 +66,18 @@ import {
   trips,
   vehicles,
 } from './db/schema.js';
+import { newId } from './ids.js';
 import { postTransaction, reverseTransaction } from './ledger.js';
+import { giveBackTry, takeTry } from './signInTries.js';
 
 /** The phone's fare table has no "above the top slab" field, so that fare becomes a last slab this far out. */
 const OPEN_ENDED_SLAB_KM = 1_000_000;
 
 type ReaderDevice = {
   id: string;
+  driverId: string;
+  /** Set for a revoked phone that is still allowed to upload its earlier taps. */
+  revokedAt: Date | null;
   vehicleId: string;
   operatorId: string;
   routeId: string;
@@ -65,26 +86,11 @@ type ReaderDevice = {
 
 type Trip = typeof trips.$inferSelect;
 
-type EventIn = {
-  clientId: string;
-  type: 'ON' | 'OFF' | 'END' | 'CANCEL';
-  cardUid: string;
-  tripClientId: string;
-  odometerKm: number;
-  lat: number | null;
-  lng: number | null;
-  deviceTs: string;
-};
-
-export type EventResult = { clientId: string; status: string; serverFare?: number };
+/** A tap with every field checked and the ones the server does not use left out. */
+type EventIn = Required<Omit<TapEvent, 'ts' | 'fare'>>;
 
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
-}
-
-/** 16 random bytes as base64url: 22 characters, inside every id length limit. */
-function newId(): string {
-  return randomBytes(16).toString('base64url');
 }
 
 const EVENT_TYPES = new Set(['ON', 'OFF', 'END', 'CANCEL']);
@@ -100,7 +106,7 @@ function optionalCoordinate(value: unknown, limit: number): number | null | unde
 /** A tap as the phone sent it, or null when any field is unusable. */
 export function parseEvent(raw: unknown): EventIn | null {
   if (typeof raw !== 'object' || raw === null) return null;
-  const e = raw as Record<string, unknown>;
+  const e = raw as Unchecked<TapEvent>;
   const lat = optionalCoordinate(e.lat, 90);
   const lng = optionalCoordinate(e.lng, 180);
   if (
@@ -109,7 +115,7 @@ export function parseEvent(raw: unknown): EventIn | null {
     typeof e.type !== 'string' ||
     !EVENT_TYPES.has(e.type) ||
     typeof e.cardUid !== 'string' ||
-    e.cardUid.length === 0 ||
+    normaliseCardId(e.cardUid) === '' ||
     typeof e.tripClientId !== 'string' ||
     typeof e.odometerKm !== 'number' ||
     !Number.isFinite(e.odometerKm) ||
@@ -124,7 +130,7 @@ export function parseEvent(raw: unknown): EventIn | null {
   return {
     clientId: e.clientId,
     type: e.type as EventIn['type'],
-    cardUid: e.cardUid,
+    cardUid: normaliseCardId(e.cardUid),
     tripClientId: e.tripClientId,
     odometerKm: e.odometerKm,
     lat,
@@ -141,22 +147,14 @@ function tierAt(card: typeof cards.$inferSelect, at: Date): Tier {
   return effectiveTier(card.tier, epochSeconds(card.tierExpiry), epochSeconds(at));
 }
 
-/** Cards as the phone stores them, with every balance added up in the same query. */
-async function cardDtos(db: Db, where: SQL | undefined, now: Date) {
-  const rows = await db
-    .select({ card: cards, balance: sql<string>`coalesce(sum(${ledgerEntries.amountPaisa}), 0)` })
-    .from(cards)
-    .leftJoin(
-      ledgerEntries,
-      and(eq(ledgerEntries.account, 'CARD_FLOAT'), eq(ledgerEntries.cardId, cards.id)),
-    )
-    .where(where)
-    .groupBy(cards.id);
-  return rows.map(({ card, balance }) => ({
+/** Cards as the phone stores them. */
+async function phoneCards(db: Db, where: SQL | undefined, now: Date): Promise<PhoneCard[]> {
+  const rows = await selectCards(db, where);
+  return rows.map(({ card, balancePaisa }) => ({
     uid: card.tagSerial,
-    passengerType: tierAt(card, now).toLowerCase(),
+    passengerType: tierAt(card, now).toLowerCase() as PhoneCard['passengerType'],
     passengerName: null,
-    balancePaisa: Number(balance),
+    balancePaisa,
     blocked: card.status === 'BLOCKED',
     updatedAt: card.updatedAt.toISOString(),
   }));
@@ -168,9 +166,13 @@ function changedSince(since: Date, now: Date): SQL | undefined {
   return or(gte(cards.updatedAt, from), between(cards.tierExpiry, from, now));
 }
 
-/** Bearer token of a paired phone. 401 for an unknown token, 403 once the phone is revoked. */
-function readerAuth(db: Db): RequestHandler {
-  return async (req, res, next) => {
+/**
+ * Bearer token of a paired phone. 401 for an unknown token, 403 once the phone
+ * is revoked. With lateUploads, a revoked phone gets in for a while longer and
+ * the route must look at revokedAt.
+ */
+function readerAuth(db: Db, { lateUploads }: { lateUploads: boolean }): RequestHandler {
+  return async (req, res: Response<ApiError>, next) => {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
     if (token === undefined) {
       res.status(401).json({ error: 'NOT_PAIRED' });
@@ -179,7 +181,8 @@ function readerAuth(db: Db): RequestHandler {
     const [row] = await db
       .select({
         id: devices.id,
-        status: devices.status,
+        driverId: devices.driverId,
+        revokedAt: devices.revokedAt,
         vehicleId: vehicles.id,
         operatorId: vehicles.operatorId,
         routeId: vehicles.routeId,
@@ -193,17 +196,15 @@ function readerAuth(db: Db): RequestHandler {
       res.status(401).json({ error: 'NOT_PAIRED' });
       return;
     }
-    if (row.status !== 'ACTIVE') {
+    const uploading =
+      lateUploads &&
+      row.revokedAt !== null &&
+      Date.now() - row.revokedAt.getTime() < REVOKED_UPLOAD_MS;
+    if (row.revokedAt !== null && !uploading) {
       res.status(403).json({ error: 'DEVICE_REVOKED' });
       return;
     }
-    res.locals.device = {
-      id: row.id,
-      vehicleId: row.vehicleId,
-      operatorId: row.operatorId,
-      routeId: row.routeId,
-      fareRegion: row.fareRegion,
-    } satisfies ReaderDevice;
+    res.locals.device = row satisfies ReaderDevice;
     next();
   };
 }
@@ -223,7 +224,7 @@ async function postFare(db: Db, trip: Trip, farePaisa: number, idempotencyKey: s
     entries: [
       { account: 'CARD_FLOAT', cardId: trip.cardId, amountPaisa: -farePaisa },
       ...(ownerPaisa > 0 ? [{ account: 'OPERATOR_PAYABLE' as const, operatorId: trip.operatorId, amountPaisa: ownerPaisa }] : []),
-      ...(driverPaisa > 0 ? [{ account: 'DRIVER_PAYABLE' as const, deviceId: trip.deviceId, amountPaisa: driverPaisa }] : []),
+      ...(driverPaisa > 0 ? [{ account: 'DRIVER_PAYABLE' as const, driverId: trip.driverId, amountPaisa: driverPaisa }] : []),
     ],
   });
 }
@@ -343,13 +344,13 @@ export async function applyEvent(
   db: Db,
   device: ReaderDevice,
   e: EventIn,
-): Promise<{ result: EventResult; staleClosed: number }> {
+): Promise<{ result: TapResult; staleClosed: number }> {
   // A copy of this tap arriving at the same moment waits here, then finds it stored.
   await db.execute(sql`select pg_advisory_xact_lock(hashtextextended(${e.clientId}::uuid::text, 0))`);
   const [seen] = await db.select().from(readerEvents).where(eq(readerEvents.clientId, e.clientId));
   if (seen !== undefined) {
     return {
-      result: { clientId: e.clientId, status: seen.status.toLowerCase(), serverFare: seen.farePaisa ?? undefined },
+      result: { clientId: e.clientId, status: seen.status.toLowerCase() as TapStatus, serverFare: seen.farePaisa ?? undefined },
       staleClosed: 0,
     };
   }
@@ -370,6 +371,7 @@ export async function applyEvent(
     lng: e.lng,
     tappedAt,
     clockWrong,
+    needsReview: device.revokedAt !== null,
   };
 
   // Locked until this tap is committed, so one card's taps and charges happen one at a time.
@@ -424,6 +426,7 @@ export async function applyEvent(
       operatorId: device.operatorId,
       routeId: device.routeId,
       deviceId: device.id,
+      driverId: device.driverId,
       shiftTripId: e.tripClientId,
       tier: tierAt(card, at),
       groupSize: 1,
@@ -471,7 +474,7 @@ function isServerTrouble(error: unknown): boolean {
 }
 
 /** Keep a tap we could not use, exactly as it was sent, for a person to look at. */
-async function rejectEvent(db: Db, device: ReaderDevice, raw: unknown, reason: string): Promise<EventResult> {
+async function rejectEvent(db: Db, device: ReaderDevice, raw: unknown, reason: string): Promise<TapResult> {
   const event = JSON.stringify(raw);
   await db
     .insert(anomalies)
@@ -488,27 +491,47 @@ async function rejectEvent(db: Db, device: ReaderDevice, raw: unknown, reason: s
   return { clientId: typeof clientId === 'string' ? clientId : '', status: 'rejected' };
 }
 
+/** The driver who signs in with this code. */
+async function findDriver(db: Db, code: string) {
+  const [driver] = await db
+    .select({ id: drivers.id, operatorId: drivers.operatorId })
+    .from(drivers)
+    .where(and(eq(drivers.code, code.trim().toUpperCase()), eq(drivers.status, 'ACTIVE')));
+  return driver;
+}
+
 export function readerRouter(db: Db): Router {
   const router = Router();
 
-  router.get('/auth/buses', async (req, res) => {
-    const code = typeof req.query.code === 'string' ? req.query.code.trim().toUpperCase() : '';
+  router.get('/auth/buses', async (req, res: Response<BusesResponse | ApiError>) => {
+    const code = typeof req.query.code === 'string' ? req.query.code.trim() : '';
     if (code === '') {
       res.json([]);
       return;
     }
+    const ip = String(req.ip);
+    if (!(await takeTry(db, ip))) {
+      res.status(429).json({ error: 'TOO_MANY_TRIES' });
+      return;
+    }
+    const driver = await findDriver(db, code);
+    if (driver === undefined) {
+      res.json([]);
+      return;
+    }
+    await giveBackTry(db, ip);
     const rows = await db
-      .select({ id: vehicles.id, routeName: routes.name, operatorName: operators.name })
+      .select({ id: vehicles.id, plate: vehicles.plate, routeName: routes.name, operatorName: operators.name })
       .from(vehicles)
       .innerJoin(operators, eq(operators.id, vehicles.operatorId))
       .innerJoin(routes, eq(routes.id, vehicles.routeId))
-      .where(eq(operators.pairingCode, code))
+      .where(eq(vehicles.operatorId, driver.operatorId))
       .orderBy(asc(vehicles.id));
-    res.json(rows.map((row) => ({ ...row, plate: row.id })));
+    res.json(rows);
   });
 
-  router.post('/auth/device', async (req, res) => {
-    const { code, busId, conductorName } = (req.body ?? {}) as Record<string, unknown>;
+  router.post('/auth/device', async (req, res: Response<PairDeviceResponse | ApiError>) => {
+    const { code, busId, conductorName } = (req.body ?? {}) as Unchecked<PairDeviceRequest>;
     if (
       typeof code !== 'string' ||
       typeof busId !== 'string' ||
@@ -518,43 +541,62 @@ export function readerRouter(db: Db): Router {
       res.status(400).json({ error: 'BAD_REQUEST' });
       return;
     }
-    const [bus] = await db
-      .select({ id: vehicles.id, routeName: routes.name })
-      .from(vehicles)
-      .innerJoin(operators, eq(operators.id, vehicles.operatorId))
-      .innerJoin(routes, eq(routes.id, vehicles.routeId))
-      .where(and(eq(vehicles.id, busId), eq(operators.pairingCode, code.trim().toUpperCase())));
-    if (bus === undefined) {
+    const ip = String(req.ip);
+    if (!(await takeTry(db, ip))) {
+      res.status(429).json({ error: 'TOO_MANY_TRIES' });
+      return;
+    }
+    const driver = await findDriver(db, code);
+    const [bus] =
+      driver === undefined
+        ? []
+        : await db
+            .select({ id: vehicles.id, plate: vehicles.plate, routeName: routes.name })
+            .from(vehicles)
+            .innerJoin(routes, eq(routes.id, vehicles.routeId))
+            .where(and(eq(vehicles.id, busId), eq(vehicles.operatorId, driver.operatorId)));
+    if (driver === undefined || bus === undefined) {
       res.status(401).json({ error: 'UNKNOWN_CODE_OR_BUS' });
       return;
     }
+    await giveBackTry(db, ip);
     const token = randomBytes(32).toString('base64url');
     const deviceId = newId();
     await db.insert(devices).values({
       id: deviceId,
       vehicleId: bus.id,
+      driverId: driver.id,
       driverName: conductorName.trim(),
       tokenHash: hashToken(token),
     });
-    res.json({ token, deviceId, bus: { id: bus.id, plate: bus.id, routeName: bus.routeName } });
+    res.json({ token, deviceId, bus });
   });
 
-  const paired = readerAuth(db);
+  const paired = readerAuth(db, { lateUploads: false });
+  const pairedOrUploading = readerAuth(db, { lateUploads: true });
 
-  router.get('/sync/card/:uid', paired, async (req, res) => {
-    const [card] = await cardDtos(db, eq(cards.tagSerial, String(req.params.uid)), new Date());
+  router.get('/sync/card/:uid', pairedOrUploading, async (req, res: Response<PhoneCard | ApiError>) => {
+    if ((res.locals.device as ReaderDevice).revokedAt !== null) {
+      // Not 403: the app would lock itself and never upload the taps it still holds.
+      res.status(409).json({ error: 'DEVICE_REVOKED' });
+      return;
+    }
+    const uid = normaliseCardId(String(req.params.uid));
+    const [card] = isCardId(uid) ? await phoneCards(db, eq(cards.tagSerial, uid), new Date()) : [];
     if (card === undefined) {
+      // The app sends no tap for a card like this, so this is the only trace of it.
+      if (isCardId(uid)) await saveUnknownCard(db, uid);
       res.status(404).json({ error: 'UNKNOWN_CARD' });
       return;
     }
     res.json(card);
   });
 
-  router.get('/sync/state', paired, async (req, res) => {
+  router.get('/sync/state', paired, async (req, res: Response<StateResponse>) => {
     const device = res.locals.device as ReaderDevice;
     const now = new Date();
     const [bus] = await db
-      .select({ id: vehicles.id, operatorName: operators.name })
+      .select({ id: vehicles.id, plate: vehicles.plate, operatorName: operators.name })
       .from(vehicles)
       .innerJoin(operators, eq(operators.id, vehicles.operatorId))
       .where(eq(vehicles.id, device.vehicleId));
@@ -571,7 +613,7 @@ export function readerRouter(db: Db): Router {
 
     res.json({
       serverTime: now.toISOString(),
-      bus: { id: bus.id, plate: bus.id, operatorName: bus.operatorName },
+      bus,
       route: {
         id: route.id,
         name: route.name,
@@ -595,23 +637,28 @@ export function readerRouter(db: Db): Router {
         offlineRideCapPerDay: READER_OFFLINE_RIDE_CAP_PER_DAY,
         debounceSeconds: READER_DEBOUNCE_SECONDS,
       },
-      cards: await cardDtos(db, changed, now),
+      cards: await phoneCards(db, changed, now),
     });
   });
 
-  router.post('/sync/events', paired, async (req, res) => {
+  router.post('/sync/events', pairedOrUploading, async (req, res: Response<SyncEventsResponse | ApiError>) => {
     const device = res.locals.device as ReaderDevice;
     const raw: unknown = req.body?.events;
     if (!Array.isArray(raw) || raw.length > READER_MAX_EVENTS_PER_SYNC) {
       res.status(400).json({ error: 'BAD_REQUEST' });
       return;
     }
-    const results: EventResult[] = [];
+    const results: TapResult[] = [];
     const events: { raw: unknown; e: EventIn }[] = [];
     for (const item of raw as unknown[]) {
       const e = parseEvent(item);
-      if (e === null) results.push(await rejectEvent(db, device, item, 'malformed'));
-      else events.push({ raw: item, e });
+      if (e === null) {
+        results.push(await rejectEvent(db, device, item, 'malformed'));
+      } else if (device.revokedAt !== null && Date.parse(e.deviceTs) >= device.revokedAt.getTime()) {
+        results.push(await rejectEvent(db, device, item, 'made after the phone was revoked'));
+      } else {
+        events.push({ raw: item, e });
+      }
     }
     // Oldest first, so a tap-off always follows its tap-on.
     events.sort((a, b) => Date.parse(a.e.deviceTs) - Date.parse(b.e.deviceTs));

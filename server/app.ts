@@ -1,18 +1,23 @@
-import { eq, sql } from 'drizzle-orm';
 import express from 'express';
-import { isRole } from '../shared/roles.js';
+import type { Response } from 'express';
+import type { CloseForgottenTripsResponse, HealthResponse, MeResponse } from '../shared/api.js';
+import { adminRouter } from './admin.js';
 import { authenticate, requireRole } from './auth.js';
 import type { VerifyToken } from './auth.js';
+import { cardRouter } from './cardRoutes.js';
 import type { Db } from './db/client.js';
-import { profiles } from './db/schema.js';
+import { answerError, answerNoRoute } from './errors.js';
+import { ownerRouter } from './owner.js';
 import { closeForgottenTrips, readerRouter } from './reader.js';
 
 export function createApp(db: Db, verifyToken: VerifyToken) {
   const app = express();
 
+  // Vercel's proxy puts the caller's address in X-Forwarded-For. req.ip reads it from there.
+  app.set('trust proxy', 1);
   app.use(express.json());
 
-  app.get('/api/health', (_req, res) => {
+  app.get('/api/health', (_req, res: Response<HealthResponse>) => {
     res.json({ ok: true, time: new Date().toISOString() });
   });
 
@@ -21,7 +26,7 @@ export function createApp(db: Db, verifyToken: VerifyToken) {
 
   const signedIn = authenticate(db, verifyToken);
 
-  app.get('/api/me', signedIn, (_req, res) => {
+  app.get('/api/me', signedIn, (_req, res: Response<MeResponse>) => {
     res.json(res.locals.user);
   });
 
@@ -30,28 +35,16 @@ export function createApp(db: Db, verifyToken: VerifyToken) {
   app.use('/api/owner', signedIn, requireRole('OWNER'));
   app.use('/api/admin', signedIn, requireRole('ADMIN'));
 
-  app.post('/api/admin/close-forgotten-trips', async (_req, res) => {
+  app.use('/api/admin/cards', cardRouter(db));
+
+  app.post('/api/admin/close-forgotten-trips', async (_req, res: Response<CloseForgottenTripsResponse>) => {
     res.json({ closed: await closeForgottenTrips(db, new Date()) });
   });
 
-  app.patch('/api/admin/profiles/:id', async (req, res) => {
-    const role: unknown = req.body?.role;
-    if (!isRole(role)) {
-      res.status(400).json({ error: 'UNKNOWN_ROLE' });
-      return;
-    }
-    const [updated] = await db
-      .update(profiles)
-      .set({ role })
-      // Compared as text so an id that is not a uuid is a 404, not a query error.
-      .where(eq(sql`${profiles.id}::text`, req.params.id))
-      .returning({ id: profiles.id, role: profiles.role });
-    if (updated === undefined) {
-      res.status(404).json({ error: 'NO_SUCH_PROFILE' });
-      return;
-    }
-    res.json(updated);
-  });
+  app.use('/api/admin', adminRouter(db));
+  app.use('/api/owner', ownerRouter(db));
 
+  app.use(answerNoRoute);
+  app.use(answerError);
   return app;
 }

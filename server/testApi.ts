@@ -2,16 +2,19 @@
 
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { and, eq, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
+import type { PairDeviceResponse, SyncEventsResponse, TapEvent, TapType } from '../shared/api.js';
 import { createApp } from './app.js';
 import type { Db } from './db/client.js';
-import { ledgerEntries } from './db/schema.js';
+import { devices, drivers, ledgerEntries } from './db/schema.js';
 import { createTestDb, DEMO_USERS } from './db/testDb.js';
+import { driverPayablePaisa } from './ledger.js';
 
 /** Fake logins: the bearer token is the demo user's name, e.g. "admin". */
 const LOGINS: Record<string, string> = DEMO_USERS;
 
-type RequestOptions = RequestInit & { token?: string };
+/** `ip` is the address Vercel's proxy would say the request came from. */
+type RequestOptions = RequestInit & { token?: string; ip?: string };
 export type Call = (path: string, options?: RequestOptions) => Promise<Response>;
 
 export async function startTestApi() {
@@ -20,12 +23,13 @@ export async function startTestApi() {
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const { port } = server.address() as AddressInfo;
-  const call: Call = (path, { token, ...init } = {}) =>
+  const call: Call = (path, { token, ip, ...init } = {}) =>
     fetch(`http://localhost:${port}/api${path}`, {
       ...init,
       headers: {
         'Content-Type': 'application/json',
         ...(token === undefined ? {} : { Authorization: `Bearer ${token}` }),
+        ...(ip === undefined ? {} : { 'X-Forwarded-For': ip }),
       },
     });
   const close = async () => {
@@ -45,9 +49,7 @@ async function jsonOf<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-export type Phone = { token: string; deviceId: string; bus: { id: string } };
-
-export async function pair(call: Call, busId: string, code: string): Promise<Phone> {
+export async function pair(call: Call, busId: string, code: string): Promise<PairDeviceResponse> {
   return jsonOf(
     await call('/auth/device', {
       method: 'POST',
@@ -56,16 +58,14 @@ export async function pair(call: Call, busId: string, code: string): Promise<Pho
   );
 }
 
-export type TapType = 'ON' | 'OFF' | 'END' | 'CANCEL';
-
 /** One tap, as the Android app writes it. */
 export function tapAt(
   at: Date,
   type: TapType,
   cardUid: string,
   odometerKm: number,
-  extra: Record<string, unknown> = {},
-) {
+  extra: Partial<TapEvent> = {},
+): TapEvent {
   return {
     clientId: randomUUID(),
     type,
@@ -80,12 +80,7 @@ export function tapAt(
   };
 }
 
-export type SyncResponse = {
-  results: { clientId: string; status: string; serverFare?: number }[];
-  staleClosed: number;
-};
-
-export async function sync(call: Call, token: string, events: unknown[]): Promise<SyncResponse> {
+export async function sync(call: Call, token: string, events: unknown[]): Promise<SyncEventsResponse> {
   return jsonOf(
     await call('/sync/events', { method: 'POST', token, body: JSON.stringify({ events }) }),
   );
@@ -96,20 +91,22 @@ export async function balance(call: Call, token: string, uid: string): Promise<n
   return card.balancePaisa;
 }
 
-/** What an operator and one of its drivers are owed so far. */
+/** The id of the driver who signs in with this code. */
+export async function driverIdOf(db: Db, code: string): Promise<string> {
+  const [driver] = await db.select().from(drivers).where(eq(drivers.code, code));
+  return driver.id;
+}
+
+/** What an operator, and the driver signed in on one of its phones, are owed so far. */
 export async function earned(db: Db, operatorId: string, deviceId: string) {
-  const rows = await db
-    .select({ account: ledgerEntries.account, total: sql<string>`sum(${ledgerEntries.amountPaisa})` })
+  const [owner] = await db
+    .select({ total: sql<string>`coalesce(sum(${ledgerEntries.amountPaisa}), 0)` })
     .from(ledgerEntries)
     .where(
-      or(
-        and(eq(ledgerEntries.account, 'OPERATOR_PAYABLE'), eq(ledgerEntries.operatorId, operatorId)),
-        and(eq(ledgerEntries.account, 'DRIVER_PAYABLE'), eq(ledgerEntries.deviceId, deviceId)),
-      ),
-    )
-    .groupBy(ledgerEntries.account);
-  const total = (account: string) => Number(rows.find((row) => row.account === account)?.total ?? 0);
-  return { owner: total('OPERATOR_PAYABLE'), driver: total('DRIVER_PAYABLE') };
+      and(eq(ledgerEntries.account, 'OPERATOR_PAYABLE'), eq(ledgerEntries.operatorId, operatorId)),
+    );
+  const [device] = await db.select().from(devices).where(eq(devices.id, deviceId));
+  return { owner: Number(owner.total), driver: await driverPayablePaisa(db, device.driverId) };
 }
 
 /** Ledger transactions that do not add up to zero. There must never be any. */

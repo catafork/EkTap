@@ -29,6 +29,20 @@
       "when": 1797683926263,
       "tag": "0003_trip_owner",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797684981791,
+      "tag": "0004_drivers",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797685951875,
+      "tag": "0005_admin_owner",
+      "breakpoints": true
     }
   ]
 }

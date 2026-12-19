@@ -16,7 +16,9 @@
     "check:api": "tsx server/checkApi.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file=.env server/db/migrate.ts",
-    "db:seed": "tsx --env-file=.env server/db/seed.ts"
+    "db:seed": "tsx --env-file=.env server/db/seed.ts",
+    "card:unknown": "tsx --env-file=.env server/card.ts unknown",
+    "card:add": "tsx --env-file=.env server/card.ts add"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.1",

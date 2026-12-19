@@ -1,12 +1,15 @@
 import { createClient } from '@supabase/supabase-js';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import type { RequestHandler } from 'express';
 import type { Role } from '../shared/roles.js';
 import type { Db } from './db/client.js';
 import { profiles } from './db/schema.js';
+import { ApiProblem } from './errors.js';
 
-/** The user id a login token belongs to, or null when the token is no good. */
-export type VerifyToken = (token: string) => Promise<string | null>;
+export type Login = { id: string; email: string | null };
+
+/** Whose login token this is, or null when the token is no good. */
+export type VerifyToken = (token: string) => Promise<Login | null>;
 
 export function supabaseTokenVerifier(url: string, publishableKey: string): VerifyToken {
   const supabase = createClient(url, publishableKey, {
@@ -14,17 +17,24 @@ export function supabaseTokenVerifier(url: string, publishableKey: string): Veri
   });
   return async (token) => {
     const { data } = await supabase.auth.getClaims(token);
-    return data?.claims.sub ?? null;
+    return data ? { id: data.claims.sub, email: data.claims.email ?? null } : null;
   };
 }
 
 /** Everyone starts as a PASSENGER, the column's default, the first time they are seen. */
-async function loadRole(db: Db, userId: string): Promise<Role> {
-  await db.insert(profiles).values({ id: userId }).onConflictDoNothing();
+async function loadRole(db: Db, login: Login): Promise<Role> {
+  await db
+    .insert(profiles)
+    .values(login)
+    .onConflictDoUpdate({
+      target: profiles.id,
+      set: { email: sql`excluded.email` },
+      setWhere: sql`${profiles.email} is distinct from excluded.email`,
+    });
   const [profile] = await db
     .select({ role: profiles.role })
     .from(profiles)
-    .where(eq(profiles.id, userId));
+    .where(eq(profiles.id, login.id));
   return profile.role;
 }
 
@@ -37,12 +47,9 @@ async function loadRole(db: Db, userId: string): Promise<Role> {
 export function authenticate(db: Db, verifyToken: VerifyToken): RequestHandler {
   return async (req, res, next) => {
     const token = req.headers.authorization?.match(/^Bearer (.+)$/)?.[1];
-    const id = token === undefined ? null : await verifyToken(token);
-    if (id === null) {
-      res.status(401).json({ error: 'NOT_SIGNED_IN' });
-      return;
-    }
-    res.locals.user = { id, role: await loadRole(db, id) };
+    const login = token === undefined ? null : await verifyToken(token);
+    if (login === null) throw new ApiProblem('NOT_SIGNED_IN', 'Sign in first.');
+    res.locals.user = { id: login.id, role: await loadRole(db, login) };
     next();
   };
 }
@@ -51,8 +58,7 @@ export function authenticate(db: Db, verifyToken: VerifyToken): RequestHandler {
 export function requireRole(role: Role): RequestHandler {
   return (_req, res, next) => {
     if (res.locals.user.role !== role) {
-      res.status(403).json({ error: 'WRONG_ROLE' });
-      return;
+      throw new ApiProblem('WRONG_ROLE', `This is only for the role ${role}.`);
     }
     next();
   };

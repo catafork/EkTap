@@ -9,14 +9,16 @@
  * Nothing is ever updated or deleted. A mistake is fixed by reversing it.
  */
 
-import { eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, or, sql } from 'drizzle-orm';
 import type { Db } from './db/client.js';
-import { cards, ledgerEntries, ledgerTransactions } from './db/schema.js';
+import { cards, devices, ledgerEntries, ledgerTransactions } from './db/schema.js';
 
 export type LedgerAccount =
   | { account: 'EXTERNAL_CASH' }
   | { account: 'CARD_FLOAT'; cardId: string }
   | { account: 'OPERATOR_PAYABLE'; operatorId: string }
+  | { account: 'DRIVER_PAYABLE'; driverId: string }
+  /** Only to reverse an entry from before drivers had their own table. */
   | { account: 'DRIVER_PAYABLE'; deviceId: string }
   | { account: 'PAYOUTS' };
 
@@ -38,7 +40,7 @@ export type PostResult = {
 
 type EntryRow = Pick<
   typeof ledgerEntries.$inferInsert,
-  'account' | 'cardId' | 'operatorId' | 'deviceId' | 'amountPaisa'
+  'account' | 'cardId' | 'operatorId' | 'driverId' | 'deviceId' | 'amountPaisa'
 >;
 
 function requireBalanced(entries: readonly LedgerEntry[]): void {
@@ -59,7 +61,7 @@ function fingerprint(entries: readonly EntryRow[]): string {
     .map((entry) =>
       JSON.stringify([
         entry.account,
-        entry.cardId ?? entry.operatorId ?? entry.deviceId ?? null,
+        entry.cardId ?? entry.operatorId ?? entry.driverId ?? entry.deviceId ?? null,
         entry.amountPaisa,
       ]),
     )
@@ -120,6 +122,7 @@ function negated(row: typeof ledgerEntries.$inferSelect): LedgerEntry {
     account: row.account,
     cardId: row.cardId ?? undefined,
     operatorId: row.operatorId ?? undefined,
+    driverId: row.driverId ?? undefined,
     deviceId: row.deviceId ?? undefined,
     amountPaisa: -row.amountPaisa,
   } as LedgerEntry;
@@ -137,4 +140,19 @@ export async function reverseTransaction(db: Db, transactionId: string): Promise
     reversesId: transactionId,
     entries: rows.map(negated),
   });
+}
+
+/** What a driver is owed. Older entries name one of the driver's devices instead of the driver. */
+export async function driverPayablePaisa(db: Db, driverId: string): Promise<number> {
+  const [row] = await db
+    .select({ total: sql<string>`coalesce(sum(${ledgerEntries.amountPaisa}), 0)` })
+    .from(ledgerEntries)
+    .leftJoin(devices, eq(devices.id, ledgerEntries.deviceId))
+    .where(
+      and(
+        eq(ledgerEntries.account, 'DRIVER_PAYABLE'),
+        or(eq(ledgerEntries.driverId, driverId), eq(devices.driverId, driverId)),
+      ),
+    );
+  return Number(row.total);
 }

@@ -1,7 +1,8 @@
 import { sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FARE_TABLES } from '../../shared/fares.js';
-import { insertDemoData } from './demoData.js';
+import { driverIdOf } from '../testApi.js';
+import { DEMO_PAIRING_CODE, insertDemoData } from './demoData.js';
 import { cards, devices, fareTables, operators, splitRules, tapEvents, vehicles } from './schema.js';
 import { createTestDb, DEMO_USERS } from './testDb.js';
 
@@ -14,7 +15,13 @@ beforeAll(async () => {
     .values({ id: 'C1', tagSerial: '04:01', tier: 'REGULAR', tierExpiry: new Date() });
   await db
     .insert(devices)
-    .values({ id: 'D1', vehicleId: 'DEMO-BUS-1', driverName: 'Demo driver', publicKey: 'K1' });
+    .values({
+      id: 'D1',
+      vehicleId: 'DEMO-BUS-1',
+      driverId: await driverIdOf(db, DEMO_PAIRING_CODE),
+      driverName: 'Demo driver',
+      publicKey: 'K1',
+    });
 });
 
 function tap(status: 'ACCEPTED' | 'REJECTED', counter: number) {

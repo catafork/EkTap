@@ -18,6 +18,34 @@ export const READER_NEGATIVE_LIMIT_PAISA = 5000;
 export const READER_OFFLINE_RIDE_CAP_PER_DAY = 4;
 export const READER_DEBOUNCE_SECONDS = 5;
 
+/** Wrong sign-in codes one IP address may try in each window. */
+export const SIGN_IN_MAX_WRONG_TRIES = 10;
+export const SIGN_IN_WINDOW_MS = 15 * 60_000;
+
+/** How long after it is revoked a phone may still upload the taps it made before that. */
+export const REVOKED_UPLOAD_MS = 24 * 60 * 60_000;
+
+/** A card registered without a tier expiry keeps its tier for one year. */
+export const DEFAULT_TIER_VALID_MS = 365 * 24 * 60 * 60_000;
+
+export const STATUS_REASON_MAX_LENGTH = 200;
+
+/** Rows in one page of any list. */
+export const PAGE_LIMIT_DEFAULT = 50;
+export const PAGE_LIMIT_MAX = 100;
+
+/** The owner's share of each fare unless an admin sets another. The driver gets the rest. */
+export const DEFAULT_OWNER_PERCENT = 70;
+
+export const NAME_MAX_LENGTH = 100;
+export const PLATE_MAX_LENGTH = 30;
+export const ROUTE_MAX_STOPS = 200;
+export const ROUTE_MAX_KM = 2000;
+export const FARE_MAX_SLABS = 50;
+export const FARE_MAX_KM = 1000;
+/** Rs 10,000. Anything above this is a typing mistake. */
+export const FARE_MAX_PAISA = 1_000_000;
+
 /** A tap stamped further ahead of the server than this comes from a phone with a wrong clock. */
 export const READER_CLOCK_TOLERANCE_MS = 5 * 60_000;
 

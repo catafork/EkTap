@@ -47,6 +47,9 @@ const time = (name: string) => timestamp(name, { withTimezone: true });
 export const roleEnum = pgEnum('role', ROLES);
 export const tierEnum = pgEnum('tier', TIERS);
 export const vehicleKindEnum = pgEnum('vehicle_kind', ['TEMPO', 'BUS']);
+export const operatorStatusEnum = pgEnum('operator_status', ['PENDING', 'APPROVED']);
+export const vehicleStatusEnum = pgEnum('vehicle_status', ['ACTIVE', 'RETIRED']);
+export const driverStatusEnum = pgEnum('driver_status', ['ACTIVE', 'DISABLED']);
 export const deviceStatusEnum = pgEnum('device_status', ['ACTIVE', 'REVOKED']);
 export const cardStatusEnum = pgEnum('card_status', ['ACTIVE', 'BLOCKED']);
 export const tapKindEnum = pgEnum('tap_kind', ['TAP_IN', 'TAP_OUT', 'TOP_UP']);
@@ -76,6 +79,8 @@ export const ledgerAccountEnum = pgEnum('ledger_account', [
 export const profiles = pgTable('profiles', {
   /** The Supabase Auth user id. */
   id: uuid('id').primaryKey(),
+  /** From the login token, so an admin can tell people apart. Null until they next sign in. */
+  email: text('email'),
   role: roleEnum('role').notNull().default('PASSENGER'),
   createdAt: time('created_at').notNull().defaultNow(),
 }).enableRLS();
@@ -83,17 +88,38 @@ export const profiles = pgTable('profiles', {
 export const operators = pgTable('operators', {
   id: varchar('id', { length: OPERATOR_MAX_LENGTH }).primaryKey(),
   name: text('name').notNull(),
-  ownerId: uuid('owner_id')
-    .notNull()
-    .references(() => profiles.id),
+  /** Null until an admin assigns a login. */
+  ownerId: uuid('owner_id').references(() => profiles.id),
+  /** PENDING: the owner can set things up, but its drivers cannot start a shift yet. */
+  status: operatorStatusEnum('status').notNull().default('PENDING'),
   isDemo: boolean('is_demo').notNull().default(false),
-  /** Printed on the sticker a conductor's phone is paired with. Null: no pairing. */
-  pairingCode: text('pairing_code').unique(),
 }).enableRLS();
 
+/** The people who are paid for taking fares. One person is one row, however many phones they use. */
+export const drivers = pgTable('drivers', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  operatorId: varchar('operator_id', { length: OPERATOR_MAX_LENGTH })
+    .notNull()
+    .references(() => operators.id),
+  name: text('name').notNull(),
+  /** Typed into the app at the start of every shift, in capitals. */
+  code: text('code').notNull().unique(),
+  /** DISABLED: the code no longer starts a shift. */
+  status: driverStatusEnum('status').notNull().default('ACTIVE'),
+}).enableRLS();
+
+/** Wrong sign-in codes by IP address. Here because Vercel functions share no memory. */
+export const signInTries = pgTable('sign_in_tries', {
+  ip: text('ip').primaryKey(),
+  tries: integer('tries').notNull().default(1),
+  windowStartedAt: time('window_started_at').notNull().defaultNow(),
+}).enableRLS();
+
+/** The fares the server charges. One that has started is never changed: add a new one instead. */
 export const fareTables = pgTable(
   'fare_tables',
   {
+    id: uuid('id').notNull().unique().defaultRandom(),
     region: text('region').notNull(),
     effectiveFrom: time('effective_from').notNull(),
     slabs: jsonb('slabs').$type<readonly FareSlab[]>().notNull(),
@@ -122,20 +148,34 @@ export const routeStops = pgTable(
     lat: doublePrecision('lat').notNull(),
     lng: doublePrecision('lng').notNull(),
     metresFromStart: integer('metres_from_start').notNull(),
+    /** What an admin typed in. Null when metresFromStart was worked out from the positions. */
+    manualMetresFromStart: integer('manual_metres_from_start'),
   },
   (table) => [primaryKey({ columns: [table.routeId, table.seq] })],
 ).enableRLS();
 
-export const vehicles = pgTable('vehicles', {
-  id: varchar('id', { length: VEHICLE_MAX_LENGTH }).primaryKey(),
-  operatorId: varchar('operator_id', { length: OPERATOR_MAX_LENGTH })
-    .notNull()
-    .references(() => operators.id),
-  routeId: varchar('route_id', { length: ROUTE_MAX_LENGTH })
-    .notNull()
-    .references(() => routes.id),
-  kind: vehicleKindEnum('kind').notNull(),
-}).enableRLS();
+export const vehicles = pgTable(
+  'vehicles',
+  {
+    id: varchar('id', { length: VEHICLE_MAX_LENGTH }).primaryKey(),
+    plate: text('plate').notNull(),
+    operatorId: varchar('operator_id', { length: OPERATOR_MAX_LENGTH })
+      .notNull()
+      .references(() => operators.id),
+    routeId: varchar('route_id', { length: ROUTE_MAX_LENGTH })
+      .notNull()
+      .references(() => routes.id),
+    kind: vehicleKindEnum('kind').notNull(),
+    /** RETIRED: no new shift can start on it. Old trips still point to it. */
+    status: vehicleStatusEnum('status').notNull().default('ACTIVE'),
+  },
+  (table) => [
+    // Per operator, so that nobody learns which plates other operators have.
+    uniqueIndex('vehicles_operator_plate')
+      .on(table.operatorId, sql`upper(${table.plate})`)
+      .where(sql`${table.status} = 'ACTIVE'`),
+  ],
+).enableRLS();
 
 export const devices = pgTable(
   'devices',
@@ -144,17 +184,30 @@ export const devices = pgTable(
     vehicleId: varchar('vehicle_id', { length: VEHICLE_MAX_LENGTH })
       .notNull()
       .references(() => vehicles.id),
+    driverId: uuid('driver_id')
+      .notNull()
+      .references(() => drivers.id),
+    /** The name typed at sign-in. The driver paid is driverId. */
     driverName: text('driver_name').notNull(),
     /** As shared/crypto.ts exportPublicKey writes it. Set for a device that signs cards. */
     publicKey: text('public_key').unique(),
     /** SHA-256 of the bearer token of a conductor phone, which reads card ids only. */
     tokenHash: text('token_hash').unique(),
     status: deviceStatusEnum('status').notNull().default('ACTIVE'),
+    /** Set by a trigger in the drivers migration when status becomes REVOKED. */
+    revokedAt: time('revoked_at'),
+    createdAt: time('created_at').notNull().defaultNow(),
+    /** When the phone last uploaded taps or fetched its data. */
+    lastSyncAt: time('last_sync_at'),
   },
   (table) => [
     check(
       'devices_one_credential',
       sql`(${table.publicKey} is not null) <> (${table.tokenHash} is not null)`,
+    ),
+    check(
+      'devices_revoked_at',
+      sql`(${table.revokedAt} is not null) = (${table.status} = 'REVOKED')`,
     ),
   ],
 ).enableRLS();
@@ -169,6 +222,8 @@ export const cards = pgTable(
     /** Null for a card nobody has linked to a login. */
     holderId: uuid('holder_id').references(() => profiles.id),
     status: cardStatusEnum('status').notNull().default('ACTIVE'),
+    /** Why the card was last blocked or unblocked. */
+    statusReason: text('status_reason'),
     lastSeenCounter: integer('last_seen_counter').notNull().default(0),
     lastSeenBalancePaisa: paisa('last_seen_balance_paisa').notNull().default(0),
     /**
@@ -179,6 +234,18 @@ export const cards = pgTable(
     updatedAt: time('updated_at').notNull().defaultNow(),
   },
   (table) => [index('cards_updated_at').on(table.updatedAt)],
+).enableRLS();
+
+/** Cards a phone asked about that nobody has registered, so an admin can register them. */
+export const unknownCards = pgTable(
+  'unknown_cards',
+  {
+    tagSerial: text('tag_serial').primaryKey(),
+    timesSeen: integer('times_seen').notNull().default(1),
+    firstSeenAt: time('first_seen_at').notNull().defaultNow(),
+    lastSeenAt: time('last_seen_at').notNull().defaultNow(),
+  },
+  (table) => [index('unknown_cards_last_seen').on(table.lastSeenAt)],
 ).enableRLS();
 
 export const trips = pgTable(
@@ -198,10 +265,14 @@ export const trips = pgTable(
     routeId: varchar('route_id', { length: ROUTE_MAX_LENGTH })
       .notNull()
       .references(() => routes.id),
-    /** The phone the passenger boarded with. Its driver is the one paid. */
+    /** The phone the passenger boarded with. */
     deviceId: varchar('device_id', { length: DEVICE_ID_MAX_LENGTH })
       .notNull()
       .references(() => devices.id),
+    /** The driver who is paid. */
+    driverId: uuid('driver_id')
+      .notNull()
+      .references(() => drivers.id),
     /** The phone's id for the bus run. Only a tap from the same run closes the trip. */
     shiftTripId: text('shift_trip_id').notNull(),
     /** The tier the passenger boarded with. The fare uses this one. */
@@ -281,7 +352,7 @@ export const readerEvents = pgTable(
     clientId: uuid('client_id').primaryKey(),
     type: readerEventTypeEnum('type').notNull(),
     status: readerEventStatusEnum('status').notNull(),
-    /** The tag serial as the phone read it. */
+    /** The tag serial the phone read, normalised. */
     cardUid: text('card_uid').notNull(),
     /** Null when no card has this tag serial. */
     cardId: varchar('card_id', { length: CARD_ID_MAX_LENGTH }).references(() => cards.id),
@@ -300,6 +371,8 @@ export const readerEvents = pgTable(
     receivedAt: time('received_at').notNull().defaultNow(),
     /** The phone's clock could not be right, so the time received was used instead. */
     clockWrong: boolean('clock_wrong').notNull().default(false),
+    /** Uploaded after the phone was revoked, so a person should look at it. */
+    needsReview: boolean('needs_review').notNull().default(false),
     /** What the server charged. Null for a tap-on or a rejected tap. */
     farePaisa: paisa('fare_paisa'),
   },
@@ -355,10 +428,8 @@ export const payouts = pgTable(
     operatorId: varchar('operator_id', { length: OPERATOR_MAX_LENGTH })
       .notNull()
       .references(() => operators.id),
-    /** Set when the driver on this device is being paid, null for the owner. */
-    driverDeviceId: varchar('driver_device_id', { length: DEVICE_ID_MAX_LENGTH }).references(
-      () => devices.id,
-    ),
+    /** Set when a driver is being paid, null for the owner. */
+    driverId: uuid('driver_id').references(() => drivers.id),
     amountPaisa: paisa('amount_paisa').notNull(),
     status: payoutStatusEnum('status').notNull().default('PENDING'),
     createdAt: time('created_at').notNull().defaultNow(),
@@ -404,8 +475,9 @@ export const ledgerEntries = pgTable(
     operatorId: varchar('operator_id', { length: OPERATOR_MAX_LENGTH }).references(
       () => operators.id,
     ),
-    /** Stands for the driver, who is only known by the device they drive with. */
+    /** Only on entries from before drivers had their own table. Stands for the device's driver. */
     deviceId: varchar('device_id', { length: DEVICE_ID_MAX_LENGTH }).references(() => devices.id),
+    driverId: uuid('driver_id').references(() => drivers.id),
     /** Positive adds to the account, negative takes from it. */
     amountPaisa: paisa('amount_paisa').notNull(),
   },
@@ -415,11 +487,12 @@ export const ledgerEntries = pgTable(
       'ledger_entries_account_ref',
       sql`(${table.cardId} is not null) = (${table.account} = 'CARD_FLOAT')
         and (${table.operatorId} is not null) = (${table.account} = 'OPERATOR_PAYABLE')
-        and (${table.deviceId} is not null) = (${table.account} = 'DRIVER_PAYABLE')`,
+        and num_nonnulls(${table.driverId}, ${table.deviceId}) = (${table.account} = 'DRIVER_PAYABLE')::int`,
     ),
     index('ledger_entries_transaction').on(table.transactionId),
     index('ledger_entries_card').on(table.cardId),
     index('ledger_entries_operator').on(table.operatorId),
     index('ledger_entries_device').on(table.deviceId),
+    index('ledger_entries_driver').on(table.driverId),
   ],
 ).enableRLS();

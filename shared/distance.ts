@@ -56,6 +56,23 @@ export function straightLineMetres(from: Point, to: Point): number {
   return 2 * EARTH_RADIUS_METRES * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
+/**
+ * How far along a route each stop is, in whole metres: the straight lines from
+ * stop to stop added up. A stop with a known distance uses that instead, and the
+ * stops after it carry on from there.
+ */
+export function metresAlongRoute(
+  stops: readonly (Point & { manualMetres: number | null })[],
+): number[] {
+  const metres: number[] = [];
+  stops.forEach((stop, i) => {
+    const worked =
+      i === 0 ? 0 : metres[i - 1] + Math.round(straightLineMetres(stops[i - 1], stop));
+    metres.push(stop.manualMetres ?? worked);
+  });
+  return metres;
+}
+
 export function newOdometer(): Odometer {
   return { metres: 0, lastFix: null };
 }

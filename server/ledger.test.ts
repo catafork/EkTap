@@ -1,10 +1,11 @@
 import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { DEMO_PAIRING_CODE } from './db/demoData.js';
 import { cards, devices, ledgerEntries, ledgerTransactions, topups } from './db/schema.js';
 import { createTestDb } from './db/testDb.js';
-import { postTransaction, reverseTransaction } from './ledger.js';
+import { driverPayablePaisa, postTransaction, reverseTransaction } from './ledger.js';
 import type { LedgerEntry, LedgerPosting } from './ledger.js';
-import { unbalancedTransactions } from './testApi.js';
+import { driverIdOf, unbalancedTransactions } from './testApi.js';
 
 let db: Awaited<ReturnType<typeof createTestDb>>;
 
@@ -15,7 +16,13 @@ beforeAll(async () => {
     .values({ id: 'C1', tagSerial: '04:01', tier: 'REGULAR', tierExpiry: new Date() });
   await db
     .insert(devices)
-    .values({ id: 'D1', vehicleId: 'DEMO-BUS-1', driverName: 'Demo driver', publicKey: 'K1' });
+    .values({
+      id: 'D1',
+      vehicleId: 'DEMO-BUS-1',
+      driverId: await driverIdOf(db, DEMO_PAIRING_CODE),
+      driverName: 'Demo driver',
+      publicKey: 'K1',
+    });
 });
 
 afterEach(async () => {
@@ -135,6 +142,35 @@ describe('reverseTransaction', () => {
     expect(amounts(await entriesOf(reversal.transactionId))).toEqual([-1680, -720, 2400]);
     const [row] = await transactionsWithKey(`reversal:${transactionId}`);
     expect(row.reversesId).toBe(transactionId);
+  });
+});
+
+describe('driverPayablePaisa', () => {
+  const pay = (key: string, payee: { driverId: string } | { deviceId: string }, amountPaisa: number) =>
+    postTransaction(db, {
+      kind: 'FARE',
+      idempotencyKey: key,
+      entries: [
+        { account: 'CARD_FLOAT', cardId: 'C1', amountPaisa: -amountPaisa },
+        { account: 'DRIVER_PAYABLE', ...payee, amountPaisa },
+      ],
+    });
+
+  it('adds up old entries on the driver’s phones and new ones on the driver', async () => {
+    const driverId = await driverIdOf(db, DEMO_PAIRING_CODE);
+    const before = await driverPayablePaisa(db, driverId);
+    const { transactionId } = await pay('old-wage', { deviceId: 'D1' }, 700);
+    await pay('new-wage', { driverId }, 500);
+    expect(await driverPayablePaisa(db, driverId)).toBe(before + 1200);
+    await reverseTransaction(db, transactionId);
+    expect(await driverPayablePaisa(db, driverId)).toBe(before + 500);
+  });
+
+  it('needs exactly one of the two on an entry', async () => {
+    const both = { driverId: await driverIdOf(db, DEMO_PAIRING_CODE), deviceId: 'D1' };
+    await expect(pay('both', both, 100)).rejects.toMatchObject({
+      cause: { constraint: 'ledger_entries_account_ref' },
+    });
   });
 });
 

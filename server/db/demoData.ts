@@ -1,11 +1,13 @@
 import { sql } from 'drizzle-orm';
-import { straightLineMetres } from '../../shared/distance.js';
+import { metresAlongRoute } from '../../shared/distance.js';
 import { FARE_TABLES, KATHMANDU_VALLEY_DIESEL_PETROL } from '../../shared/fares.js';
 import { rupeesToPaisa } from '../../shared/money.js';
+import { DEFAULT_OWNER_PERCENT } from '../config.js';
 import { postTransaction } from '../ledger.js';
 import type { Db } from './client.js';
 import {
   cards,
+  drivers,
   fareTables,
   operators,
   profiles,
@@ -15,9 +17,6 @@ import {
   vehicles,
 } from './schema.js';
 
-const OWNER_PERCENT = 70;
-const DRIVER_PERCENT = 30;
-
 const TEMPO_OPERATOR = 'BRT-TEMPO';
 const KOSHI_OPERATOR = 'KOSHI-FLEET';
 
@@ -25,7 +24,7 @@ const KOSHI_OPERATOR = 'KOSHI-FLEET';
 // charged at Kathmandu Valley fares.
 const DEMO_FARE_REGION = KATHMANDU_VALLEY_DIESEL_PETROL.region;
 
-/** Printed on each operator's sticker. A conductor phone pairs with one of its vehicles. */
+/** The codes the demo drivers sign in with. */
 export const DEMO_PAIRING_CODE = 'DEMO01';
 export const DEMO_TEMPO_PAIRING_CODE = 'DEMO02';
 
@@ -57,14 +56,16 @@ export const DEMO_CARDS = [
 ] as const;
 
 function stopsFor(routeId: string, stops: readonly [string, string, number, number][]) {
-  let metres = 0;
-  return stops.map(([name, nameNe, lat, lng], i) => {
-    if (i > 0) {
-      const [, , prevLat, prevLng] = stops[i - 1];
-      metres += Math.round(straightLineMetres({ lat: prevLat, lng: prevLng }, { lat, lng }));
-    }
-    return { routeId, seq: i + 1, name, nameNe, lat, lng, metresFromStart: metres };
-  });
+  const metres = metresAlongRoute(stops.map(([, , lat, lng]) => ({ lat, lng, manualMetres: null })));
+  return stops.map(([name, nameNe, lat, lng], i) => ({
+    routeId,
+    seq: i + 1,
+    name,
+    nameNe,
+    lat,
+    lng,
+    metresFromStart: metres[i],
+  }));
 }
 
 /** Supabase Auth ids of the demo logins. */
@@ -95,29 +96,34 @@ export async function insertDemoData(db: Db, users: DemoUserIds): Promise<void> 
           id: TEMPO_OPERATOR,
           name: 'Biratnagar Tempo (Solo)',
           ownerId: users.tempoOwner,
+          status: 'APPROVED',
           isDemo: true,
-          pairingCode: DEMO_TEMPO_PAIRING_CODE,
         },
         {
           id: KOSHI_OPERATOR,
           name: 'Koshi Fleet',
           ownerId: users.koshiOwner,
+          status: 'APPROVED',
           isDemo: true,
-          pairingCode: DEMO_PAIRING_CODE,
         },
       ])
-      .onConflictDoUpdate({
-        target: operators.id,
-        set: { ownerId: sql`excluded.owner_id`, pairingCode: sql`excluded.pairing_code` },
-      });
+      .onConflictDoUpdate({ target: operators.id, set: { ownerId: sql`excluded.owner_id` } });
+
+    await tx
+      .insert(drivers)
+      .values([
+        { operatorId: KOSHI_OPERATOR, name: 'Demo driver (Koshi Fleet)', code: DEMO_PAIRING_CODE },
+        { operatorId: TEMPO_OPERATOR, name: 'Demo driver (Tempo)', code: DEMO_TEMPO_PAIRING_CODE },
+      ])
+      .onConflictDoNothing();
 
     await tx
       .insert(splitRules)
       .values(
         [TEMPO_OPERATOR, KOSHI_OPERATOR].map((operatorId) => ({
           operatorId,
-          ownerPercent: OWNER_PERCENT,
-          driverPercent: DRIVER_PERCENT,
+          ownerPercent: DEFAULT_OWNER_PERCENT,
+          driverPercent: 100 - DEFAULT_OWNER_PERCENT,
         })),
       )
       .onConflictDoNothing();
@@ -130,13 +136,8 @@ export async function insertDemoData(db: Db, users: DemoUserIds): Promise<void> 
           effectiveFrom: new Date(table.effectiveFrom * 1000),
         })),
       )
-      .onConflictDoUpdate({
-        target: [fareTables.region, fareTables.effectiveFrom],
-        set: {
-          slabs: sql`excluded.slabs`,
-          aboveTopSlabPaisa: sql`excluded.above_top_slab_paisa`,
-        },
-      });
+      // Never changed once it is in use, not even from here.
+      .onConflictDoNothing();
 
     await tx
       .insert(routes)
@@ -149,11 +150,29 @@ export async function insertDemoData(db: Db, users: DemoUserIds): Promise<void> 
     await tx
       .insert(vehicles)
       .values([
-        { id: 'DEMO-TEMPO-1', operatorId: TEMPO_OPERATOR, routeId: 'DEMO-R1', kind: 'TEMPO' },
-        { id: 'DEMO-BUS-1', operatorId: KOSHI_OPERATOR, routeId: 'DEMO-R1', kind: 'BUS' },
-        { id: 'DEMO-BUS-2', operatorId: KOSHI_OPERATOR, routeId: 'DEMO-R2', kind: 'BUS' },
+        {
+          id: 'DEMO-TEMPO-1',
+          plate: 'DEMO Ha 1001',
+          operatorId: TEMPO_OPERATOR,
+          routeId: 'DEMO-R1',
+          kind: 'TEMPO',
+        },
+        {
+          id: 'DEMO-BUS-1',
+          plate: 'DEMO Kha 2001',
+          operatorId: KOSHI_OPERATOR,
+          routeId: 'DEMO-R1',
+          kind: 'BUS',
+        },
+        {
+          id: 'DEMO-BUS-2',
+          plate: 'DEMO Kha 2002',
+          operatorId: KOSHI_OPERATOR,
+          routeId: 'DEMO-R2',
+          kind: 'BUS',
+        },
       ])
-      .onConflictDoNothing();
+      .onConflictDoUpdate({ target: vehicles.id, set: { plate: sql`excluded.plate` } });
 
     await tx
       .insert(routeStops)

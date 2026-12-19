@@ -1,10 +1,22 @@
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { TapEvent, TapType } from '../shared/api.js';
+import { SIGN_IN_MAX_WRONG_TRIES } from './config.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
-import { anomalies, cards, devices, ledgerEntries, readerEvents, trips } from './db/schema.js';
+import {
+  anomalies,
+  cards,
+  devices,
+  drivers,
+  ledgerEntries,
+  readerEvents,
+  signInTries,
+  trips,
+} from './db/schema.js';
+import { driverPayablePaisa, postTransaction } from './ledger.js';
 import { closeForgottenTrips } from './reader.js';
-import { balance, earned, pair, startTestApi, sync, tapAt, unbalancedTransactions } from './testApi.js';
-import type { TapType, TestApi } from './testApi.js';
+import { balance, driverIdOf, earned, pair, startTestApi, sync, tapAt, unbalancedTransactions } from './testApi.js';
+import type { TestApi } from './testApi.js';
 
 const [REGULAR, STUDENT, , BLOCKED] = DEMO_CARDS;
 
@@ -24,7 +36,7 @@ afterEach(async () => {
 
 /** A tap on a fixed day, one minute after the last one. */
 let clock = Date.UTC(2026, 5, 1, 8);
-function tap(type: TapType, cardUid: string, odometerKm: number, extra: Record<string, unknown> = {}) {
+function tap(type: TapType, cardUid: string, odometerKm: number, extra: Partial<TapEvent> = {}) {
   clock += 60_000;
   return tapAt(new Date(clock), type, cardUid, odometerKm, extra);
 }
@@ -34,8 +46,8 @@ describe('pairing', () => {
     const { call } = await start();
     const buses = await (await call('/auth/buses?code=demo01')).json();
     expect(buses).toEqual([
-      { id: 'DEMO-BUS-1', plate: 'DEMO-BUS-1', routeName: 'Demo route 1', operatorName: 'Koshi Fleet' },
-      { id: 'DEMO-BUS-2', plate: 'DEMO-BUS-2', routeName: 'Demo route 2', operatorName: 'Koshi Fleet' },
+      { id: 'DEMO-BUS-1', plate: 'DEMO Kha 2001', routeName: 'Demo route 1', operatorName: 'Koshi Fleet' },
+      { id: 'DEMO-BUS-2', plate: 'DEMO Kha 2002', routeName: 'Demo route 2', operatorName: 'Koshi Fleet' },
     ]);
     expect(await (await call('/auth/buses?code=NOPE')).json()).toEqual([]);
   });
@@ -43,7 +55,7 @@ describe('pairing', () => {
   it('pairs a phone and refuses a bus of another operator', async () => {
     const { call } = await start();
     const paired = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
-    expect(paired.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'DEMO-BUS-1', routeName: 'Demo route 1' });
+    expect(paired.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'DEMO Kha 2001', routeName: 'Demo route 1' });
     const res = await call('/auth/device', {
       method: 'POST',
       body: JSON.stringify({ code: DEMO_PAIRING_CODE, busId: 'DEMO-TEMPO-1', conductorName: 'Ram' }),
@@ -67,7 +79,7 @@ describe('state and cards', () => {
     const { call } = await start();
     const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const state: any = await (await call('/sync/state', { token })).json();
-    expect(state.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'DEMO-BUS-1', operatorName: 'Koshi Fleet' });
+    expect(state.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'DEMO Kha 2001', operatorName: 'Koshi Fleet' });
     expect(state.route.stops[0]).toMatchObject({ seq: 1, name: 'Kalanki', kmFromStart: 0 });
     expect(state.route.stops).toHaveLength(10);
     expect(state.fareTable.slabs[0]).toEqual({ upToKm: 5, farePaisa: 2400 });
@@ -95,7 +107,7 @@ describe('state and cards', () => {
 describe('taps', () => {
   it('charges the shared fare for the distance and splits it in the ledger', async () => {
     const { db, call } = await start();
-    const { token, deviceId } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const on = tap('ON', STUDENT.tagSerial, 1.0);
     const off = tap('OFF', STUDENT.tagSerial, 8.0, { fare: 1400 });
     const { results } = await sync(call, token, [on, off]);
@@ -111,8 +123,12 @@ describe('taps', () => {
     const [driver] = await db
       .select()
       .from(ledgerEntries)
-      .where(and(eq(ledgerEntries.account, 'DRIVER_PAYABLE'), eq(ledgerEntries.deviceId, deviceId)));
-    expect(driver.amountPaisa).toBe(540); // 30% of Rs 18
+      .where(eq(ledgerEntries.account, 'DRIVER_PAYABLE'));
+    expect(driver).toMatchObject({
+      driverId: await driverIdOf(db, DEMO_PAIRING_CODE),
+      deviceId: null,
+      amountPaisa: 540, // 30% of Rs 18
+    });
   });
 
   it('processes a resent tap once', async () => {
@@ -424,5 +440,147 @@ describe('state since the last sync', () => {
     const { call, token, changed } = await startQuiet();
     await sync(call, token, [tap('OFF', REGULAR.tagSerial, 3)]);
     expect(await changed(new Date())).toEqual([REGULAR.tagSerial]);
+  });
+});
+
+describe('drivers', () => {
+  it('pays one driver in one place across two shifts', async () => {
+    const { db, call } = await start();
+    const uid = REGULAR.tagSerial;
+    const morning = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    await sync(call, morning.token, [tap('ON', uid, 0), tap('OFF', uid, 4)]);
+    const evening = await pair(call, 'DEMO-BUS-2', DEMO_PAIRING_CODE);
+    await sync(call, evening.token, [tap('ON', uid, 0), tap('OFF', uid, 18)]);
+
+    expect(evening.deviceId).not.toBe(morning.deviceId);
+    // 30% of Rs 24 and of Rs 44.
+    const driverId = await driverIdOf(db, DEMO_PAIRING_CODE);
+    expect(await driverPayablePaisa(db, driverId)).toBe(720 + 1320);
+    expect((await tripsOf(db, REGULAR.id)).map((trip) => trip.driverId)).toEqual([driverId, driverId]);
+  });
+
+  it('corrects a charge whose wage was posted to the phone, before drivers existed', async () => {
+    const { db, call } = await start();
+    const uid = REGULAR.tagSerial;
+    const { token, deviceId } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    await sync(call, token, [tapAt(at(8), 'ON', uid, 0)]);
+    const [trip] = await tripsOf(db, REGULAR.id);
+    await postTransaction(db, {
+      kind: 'FARE',
+      idempotencyKey: `fare:${trip.id}`,
+      entries: [
+        { account: 'CARD_FLOAT', cardId: REGULAR.id, amountPaisa: -5000 },
+        { account: 'OPERATOR_PAYABLE', operatorId: BUS_OPERATOR, amountPaisa: 3500 },
+        { account: 'DRIVER_PAYABLE', deviceId, amountPaisa: 1500 },
+      ],
+    });
+    await db.update(trips).set({ status: 'AUTO_CLOSED' });
+    expect((await earned(db, BUS_OPERATOR, deviceId)).driver).toBe(1500);
+
+    await sync(call, token, [tapAt(at(9), 'OFF', uid, 4)]);
+    expect(await earned(db, BUS_OPERATOR, deviceId)).toEqual({ owner: 1680, driver: 720 });
+    expect(await balance(call, token, uid)).toBe(20000 - 2400);
+  });
+
+  it('turns away the code of a disabled driver', async () => {
+    const { db, call } = await start();
+    await db.update(drivers).set({ status: 'DISABLED' }).where(eq(drivers.code, DEMO_PAIRING_CODE));
+    expect(await (await call(`/auth/buses?code=${DEMO_PAIRING_CODE}`)).json()).toEqual([]);
+    await expect(pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE)).rejects.toThrow(/401/);
+  });
+});
+
+describe('wrong codes', () => {
+  const IP = '203.0.113.7';
+  const listed = async (call: TestApi['call'], code: string, ip: string) =>
+    (await call(`/auth/buses?code=${code}`, { ip })).status;
+
+  it('are limited per address, however fast they come', async () => {
+    const { db, call } = await start();
+    const tries = await Promise.all(
+      Array.from({ length: SIGN_IN_MAX_WRONG_TRIES + 5 }, (_, i) => listed(call, `BAD${i}`, IP)),
+    );
+    expect(tries.filter((status) => status === 200)).toHaveLength(SIGN_IN_MAX_WRONG_TRIES);
+    expect(tries.filter((status) => status === 429)).toHaveLength(5);
+
+    // Now even the right code is refused, on both routes, but only from that address.
+    expect(await listed(call, DEMO_PAIRING_CODE, IP)).toBe(429);
+    const body = JSON.stringify({ code: DEMO_PAIRING_CODE, busId: 'DEMO-BUS-1', conductorName: 'Ram' });
+    const refused = await call('/auth/device', { method: 'POST', body, ip: IP });
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({ error: 'TOO_MANY_TRIES' });
+    expect(await listed(call, DEMO_PAIRING_CODE, '203.0.113.8')).toBe(200);
+
+    await db.update(signInTries).set({ windowStartedAt: new Date(Date.now() - 16 * 60_000) });
+    expect(await listed(call, DEMO_PAIRING_CODE, IP)).toBe(200);
+  });
+
+  it('do not count right codes, which many phones may send from one address', async () => {
+    const { call } = await start();
+    for (let i = 0; i < SIGN_IN_MAX_WRONG_TRIES + 5; i += 1) {
+      expect(await listed(call, DEMO_PAIRING_CODE, IP)).toBe(200);
+    }
+  });
+});
+
+describe('a revoked phone', () => {
+  async function startRevoked() {
+    const { db, call } = await start();
+    const phone = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    await db.update(devices).set({ status: 'REVOKED' }).where(eq(devices.id, phone.deviceId));
+    const upload = (events: unknown[]) =>
+      call('/sync/events', { method: 'POST', token: phone.token, body: JSON.stringify({ events }) });
+    return { db, call, ...phone, upload };
+  }
+
+  it('uploads the taps it made before, marked for review, and nothing after', async () => {
+    const { db, call, token, deviceId, upload } = await startRevoked();
+    const [on, off] = [tap('ON', REGULAR.tagSerial, 0), tap('OFF', REGULAR.tagSerial, 4)];
+    const after = tapAt(new Date(Date.now() + 1000), 'ON', STUDENT.tagSerial, 4);
+
+    const res = await upload([on, off, after]);
+    expect(res.status).toBe(200);
+    const { results } = (await res.json()) as { results: { clientId: string; status: string }[] };
+    expect(Object.fromEntries(results.map((r) => [r.clientId, r.status]))).toEqual({
+      [on.clientId]: 'accepted',
+      [off.clientId]: 'accepted',
+      [after.clientId]: 'rejected',
+    });
+    expect((await db.select().from(readerEvents)).map((event) => event.needsReview)).toEqual([true, true]);
+    expect(await db.select().from(anomalies)).toMatchObject([{ kind: 'REJECTED_EVENT', deviceId }]);
+    expect((await earned(db, BUS_OPERATOR, deviceId)).driver).toBe(720);
+    expect((await call('/sync/state', { token })).status).toBe(403);
+  });
+
+  it('is not told 403 about a card while it can still upload, or the app would stop', async () => {
+    const { call, token } = await startRevoked();
+    const res = await call(`/sync/card/${REGULAR.tagSerial}`, { token });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'DEVICE_REVOKED' });
+  });
+
+  it('is shut out of everything after 24 hours', async () => {
+    const { db, call, token, upload } = await startRevoked();
+    await db.update(devices).set({ revokedAt: new Date(Date.now() - 24 * HOUR_MS - 1000) });
+    expect((await upload([tap('ON', REGULAR.tagSerial, 0)])).status).toBe(403);
+    expect((await call(`/sync/card/${REGULAR.tagSerial}`, { token })).status).toBe(403);
+  });
+
+  it('works again once it is made active', async () => {
+    const { db, call, token } = await startRevoked();
+    await db.update(devices).set({ status: 'ACTIVE' });
+    expect((await db.select().from(devices))[0].revokedAt).toBeNull();
+    expect((await call('/sync/state', { token })).status).toBe(200);
+  });
+});
+
+describe('card ids from phones', () => {
+  it('are normalised before they are looked up', async () => {
+    const { call } = await start();
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const spelled = '04:de:00:00:00:00:00:01';
+    const { results } = await sync(call, token, [tap('ON', spelled, 0), tap('OFF', REGULAR.tagSerial, 4)]);
+    expect(results.map((r) => r.status)).toEqual(['accepted', 'accepted']);
+    expect(await balance(call, token, spelled)).toBe(20000 - 2400);
   });
 });

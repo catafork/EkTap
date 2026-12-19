@@ -28,6 +28,18 @@ moment of display, never before.
   `src/`, not in a bundled constant, not in `VITE_*` env vars. Private
   keys live on the server only.
 
+## Folder ownership
+
+- **Backend** owns `server/`, `shared/`, `api/` and `docs/API.md`.
+- **Frontend** owns `src/`, `android/`, `public/`, `index.html` and
+  `vite.config.ts`.
+- On the `backend` branch, **never edit frontend files**. If one needs a
+  change, write it in your final message instead.
+- On any other branch, **never edit backend files**.
+- Shared files (`package.json`, `README.md`, `CLAUDE.md`,
+  `vercel.json`): the smallest possible edit, no reformatting.
+- Only the `backend` branch adds migrations.
+
 ## Where code lives
 
 - `src/` React client. **It shows data only.**

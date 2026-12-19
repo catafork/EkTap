@@ -43,6 +43,8 @@ Invoke-RestMethod http://localhost:5173/api/health
 | `npm run db:generate` | Writes a migration from changes to `server/db/schema.ts` |
 | `npm run db:migrate` | Applies new migrations to `DATABASE_URL` |
 | `npm run db:seed` | Creates the demo logins and demo data. Safe to run again. |
+| `npm run card:unknown` | Lists unregistered cards that phones have tapped |
+| `npm run card:add 04:A2:2B:1C:5D:80:01 STUDENT 100` | Registers a card with Rs 100 paid in cash |
 
 ## Layout
 
@@ -105,8 +107,8 @@ Tests run against PGlite, an in-memory Postgres, with the real migrations.
 ## Conductor phones
 
 The Android app in `android/` is the only reader. Its API is
-`server/reader.ts`. Pair a demo phone with code `DEMO01` (Koshi Fleet) or
-`DEMO02` (the tempo).
+`server/reader.ts`. Sign in with a driver's code: `DEMO01` (Koshi Fleet) or
+`DEMO02` (the tempo). Every route is described in `docs/API.md`.
 
 - A tap-off closes only the trip opened by the same card, phone and bus run.
   The operator and driver saved on that trip are paid.

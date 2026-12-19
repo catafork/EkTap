@@ -1,0 +1,84 @@
+/** Upgrades a database that was in use before drivers had their own table. */
+
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { drizzle } from 'drizzle-orm/pglite';
+import { migrate } from 'drizzle-orm/pglite/migrator';
+import { expect, it } from 'vitest';
+import { MIGRATIONS_FOLDER } from '../config.js';
+import { driverPayablePaisa } from '../ledger.js';
+import { unbalancedTransactions } from '../testApi.js';
+import { cards, devices, drivers, ledgerEntries, trips, vehicles } from './schema.js';
+
+const MIGRATIONS_BEFORE_DRIVERS = 4;
+
+const OLD_ROWS = `
+  insert into profiles (id, role) values ('00000000-0000-4000-8000-000000000001', 'OWNER');
+  insert into operators (id, name, owner_id, pairing_code) values
+    ('FLEET', 'Fleet', '00000000-0000-4000-8000-000000000001', 'DEMO01'),
+    ('TEMPO', 'Tempo', '00000000-0000-4000-8000-000000000001', 'DEMO02');
+  insert into routes values ('R1', 'Route 1', 'KATHMANDU_VALLEY');
+  insert into vehicles (id, operator_id, route_id, kind) values
+    ('BUS-1', 'FLEET', 'R1', 'BUS'), ('TEMPO-1', 'TEMPO', 'R1', 'TEMPO');
+  insert into devices (id, vehicle_id, driver_name, token_hash, status) values
+    ('RAM-1', 'BUS-1', 'Ram', 'h1', 'ACTIVE'),
+    ('RAM-2', 'BUS-1', 'Ram', 'h2', 'REVOKED'),
+    ('SITA-1', 'BUS-1', 'Sita', 'h3', 'ACTIVE');
+  insert into cards (id, tag_serial, tier, tier_expiry) values ('C1', '04:a2:2b:1c', 'REGULAR', now());
+  insert into trips (id, card_id, vehicle_id, operator_id, route_id, device_id, shift_trip_id, tier, group_size, started_at)
+    values ('T1', 'C1', 'BUS-1', 'FLEET', 'R1', 'RAM-1', 'S1', 'REGULAR', 1, now());
+  insert into reader_events (client_id, type, status, card_uid, device_id, shift_trip_id, odometer_metres, tapped_at, received_at) values
+    (gen_random_uuid(), 'ON', 'ACCEPTED', '04A22B1C', 'RAM-1', 'S1', 0, now(), '2026-06-01'),
+    (gen_random_uuid(), 'ON', 'ACCEPTED', '04A22B1C', 'SITA-1', 'S2', 0, now(), '2026-06-02');
+  insert into ledger_transactions (id, kind, idempotency_key) values
+    ('00000000-0000-4000-8000-00000000000a', 'FARE', 'fare:a'),
+    ('00000000-0000-4000-8000-00000000000b', 'FARE', 'fare:b');
+  insert into ledger_entries (transaction_id, account, card_id, device_id, amount_paisa) values
+    ('00000000-0000-4000-8000-00000000000a', 'CARD_FLOAT', 'C1', null, -700),
+    ('00000000-0000-4000-8000-00000000000a', 'DRIVER_PAYABLE', null, 'RAM-1', 700),
+    ('00000000-0000-4000-8000-00000000000b', 'CARD_FLOAT', 'C1', null, -500),
+    ('00000000-0000-4000-8000-00000000000b', 'DRIVER_PAYABLE', null, 'RAM-2', 500);
+`;
+
+it('gives every old phone, trip and wage a driver', async () => {
+  const before = mkdtempSync(join(tmpdir(), 'ektap-migrations-'));
+  cpSync(MIGRATIONS_FOLDER, before, { recursive: true });
+  const journalPath = join(before, 'meta', '_journal.json');
+  const journal = JSON.parse(readFileSync(journalPath, 'utf8'));
+  journal.entries.length = MIGRATIONS_BEFORE_DRIVERS;
+  writeFileSync(journalPath, JSON.stringify(journal));
+
+  const db = drizzle();
+  await migrate(db, { migrationsFolder: before });
+  rmSync(before, { recursive: true });
+  await db.$client.exec(OLD_ROWS);
+  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+
+  const people = await db.select().from(drivers).orderBy(drivers.name);
+  expect(people.map(({ name, operatorId }) => [name, operatorId])).toEqual([
+    ['Ram', 'FLEET'],
+    ['Sita', 'FLEET'],
+    // Had a code and no phones yet.
+    ['Tempo', 'TEMPO'],
+  ]);
+  const [ram, sita, tempo] = people;
+  // Sita worked last, so she keeps the fleet's code and Ram gets one of his own.
+  expect([sita.code, tempo.code]).toEqual(['DEMO01', 'DEMO02']);
+  expect(ram.code).toMatch(/^[0-9A-F]{8}$/);
+
+  const phones = await db.select().from(devices).orderBy(devices.id);
+  expect(phones.map((phone) => phone.driverId)).toEqual([ram.id, ram.id, sita.id]);
+  expect(phones.map((phone) => phone.revokedAt !== null)).toEqual([false, true, false]);
+  expect((await db.select().from(trips))[0].driverId).toBe(ram.id);
+
+  // The ledger rows still name phones. Ram's total takes in both of his.
+  const wages = (await db.select().from(ledgerEntries)).filter((row) => row.account === 'DRIVER_PAYABLE');
+  expect(wages.every((row) => row.driverId === null && row.deviceId !== null)).toBe(true);
+  expect(await driverPayablePaisa(db, ram.id)).toBe(1200);
+  expect(await driverPayablePaisa(db, sita.id)).toBe(0);
+  expect(await unbalancedTransactions(db)).toEqual([]);
+
+  expect((await db.select().from(vehicles)).every((row) => row.plate === row.id)).toBe(true);
+  expect((await db.select().from(cards))[0].tagSerial).toBe('04A22B1C');
+});
