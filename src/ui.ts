@@ -1,7 +1,7 @@
 /** Tailwind class names shared by every page, so buttons, cards and fields look the same everywhere. */
 
 const button =
-  'inline-flex h-10 items-center justify-center gap-2 rounded-full px-6 text-sm font-medium transition ' +
+  'inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-6 text-sm font-medium transition ' +
   'disabled:cursor-not-allowed disabled:opacity-40';
 
 export const filledButton = `${button} bg-primary text-on-primary shadow-sm hover:shadow-md hover:brightness-110`;
