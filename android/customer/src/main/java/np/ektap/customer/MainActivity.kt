@@ -1,6 +1,7 @@
 package np.ektap.customer
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,9 +18,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
-import com.clerk.api.Clerk
-import kotlinx.coroutines.launch
 import np.ektap.customer.nfc.CardReader
 import np.ektap.customer.ui.HomeScreen
 import np.ektap.customer.ui.SignInScreen
@@ -42,18 +40,21 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleClerkReturn(intent)
+        handleSignInReturn(intent)
     }
 
-    /** Google sign-in comes back from the browser through Clerk's link to the app. */
-    private fun handleClerkReturn(intent: Intent?) {
+    /** The website's Open EkTap button comes back as np.ektap.customer://signed-in?ticket=… */
+    private fun handleSignInReturn(intent: Intent?) {
         val uri = intent?.data ?: return
-        lifecycleScope.launch { Clerk.auth.handle(uri) }
+        if (uri.toString().startsWith(Config.SIGNED_IN_RETURN)) {
+            vm.finishWebSignIn(uri.getQueryParameter("ticket"), uri.getQueryParameter("state"))
+        }
+        intent.data = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState == null) handleClerkReturn(intent)
+        if (savedInstanceState == null) handleSignInReturn(intent)
         enableEdgeToEdge()
         setContent {
             EkTapTheme {
@@ -66,7 +67,7 @@ class MainActivity : ComponentActivity() {
                     ) { screen ->
                         when (screen) {
                             0 -> Box(Modifier.fillMaxSize())
-                            1 -> SignInScreen(vm)
+                            1 -> SignInScreen(vm) { url -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                             else -> HomeScreen(vm)
                         }
                     }

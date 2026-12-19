@@ -1,11 +1,10 @@
 package np.ektap.customer.ui
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clerk.api.Clerk
-import com.clerk.api.auth.HostedAuthMode
-import com.clerk.api.hostedauth.HostedAuthCancellationException
 import com.clerk.api.network.serialization.ClerkResult
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,9 +19,11 @@ import kotlinx.coroutines.launch
 import np.ektap.customer.data.SignedOutException
 import np.ektap.customer.data.Wallet
 import np.ektap.customer.data.WalletRepository
+import np.ektap.customer.Config
 import np.ektap.customer.rupees
 import retrofit2.HttpException
 import java.io.IOException
+import java.util.UUID
 
 /** null email: signed out. [ready] is false until Clerk has loaded the saved sign-in. */
 data class WalletUi(
@@ -84,15 +85,28 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Opens Clerk's sign-in page; once it's done, Clerk's user flow moves the app to the wallet. */
-    fun signInOnWeb(mode: HostedAuthMode) = viewModelScope.launch {
+    private val prefs = app.getSharedPreferences("signIn", Context.MODE_PRIVATE)
+
+    /** The website's sign-in page, with a fresh state the return link must carry. */
+    fun webSignInUrl(createAccount: Boolean): String {
+        val state = UUID.randomUUID().toString().replace("-", "")
+        prefs.edit().putString(STATE_KEY, state).apply()
+        return Config.WEB_SIGN_IN + "?state=$state" + if (createAccount) "&mode=signup" else ""
+    }
+
+    /**
+     * The website's Open EkTap button: signs in with its one-time ticket. A link this app
+     * didn't ask for (wrong state) is ignored, so nobody can sign it into their account.
+     */
+    fun finishWebSignIn(ticket: String?, state: String?) = viewModelScope.launch {
+        val expected = prefs.getString(STATE_KEY, null)
+        if (ticket.isNullOrEmpty() || expected == null || state != expected) return@launch
+        prefs.edit().remove(STATE_KEY).apply()
         _signIn.value = FormUi(busy = true)
-        val result = Clerk.auth.startHostedAuth(mode)
-        _signIn.value = when {
-            result !is ClerkResult.Failure -> FormUi()
-            result.throwable is HostedAuthCancellationException -> FormUi()
-            else -> FormUi(error = "Couldn't sign in. Check your internet and try again.")
-        }
+        val signIn = Clerk.auth.signInWithTicket(ticket)
+        val sessionId = (signIn as? ClerkResult.Success)?.value?.createdSessionId
+        val active = sessionId != null && Clerk.auth.setActive(sessionId) is ClerkResult.Success
+        _signIn.value = if (active) FormUi() else FormUi(error = "Sign-in didn't finish. Tap Sign in again.")
     }
 
     fun signOut() = viewModelScope.launch { Clerk.auth.signOut() }
@@ -181,3 +195,5 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         else -> "Something went wrong. Try again."
     }
 }
+
+private const val STATE_KEY = "state"

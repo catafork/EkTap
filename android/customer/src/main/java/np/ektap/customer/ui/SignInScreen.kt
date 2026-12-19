@@ -29,17 +29,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.clerk.api.auth.HostedAuthMode
 import np.ektap.customer.R
 import np.ektap.customer.ui.theme.CardGradient
 
 /**
- * Sign in or create an account on Clerk's own sign-in page, in the browser: email, or
- * Google. That page also handles a Google account EkTap hasn't seen yet, then sends the
- * passenger back here signed in.
+ * Sign in or create an account on the EkTap website, in the browser: email, or Google.
+ * Its Open EkTap button then signs the app in (see WalletViewModel.finishWebSignIn).
  */
 @Composable
-fun SignInScreen(vm: WalletViewModel) {
+fun SignInScreen(vm: WalletViewModel, openUrl: (String) -> Unit) {
     val form by vm.signIn.collectAsStateWithLifecycle()
 
     Box(Modifier.fillMaxSize().safeDrawingPadding(), contentAlignment = Alignment.Center) {
@@ -62,7 +60,7 @@ fun SignInScreen(vm: WalletViewModel) {
             )
             Spacer(Modifier.height(32.dp))
             Button(
-                onClick = { vm.signInOnWeb(HostedAuthMode.SIGN_IN) },
+                onClick = { openUrl(vm.webSignInUrl(createAccount = false)) },
                 enabled = !form.busy,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) {
@@ -74,7 +72,7 @@ fun SignInScreen(vm: WalletViewModel) {
             }
             Spacer(Modifier.height(12.dp))
             OutlinedButton(
-                onClick = { vm.signInOnWeb(HostedAuthMode.SIGN_UP) },
+                onClick = { openUrl(vm.webSignInUrl(createAccount = true)) },
                 enabled = !form.busy,
                 modifier = Modifier.fillMaxWidth().height(56.dp),
             ) {
