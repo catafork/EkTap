@@ -61,9 +61,9 @@ describe('login', () => {
 });
 
 describe('roles', () => {
-  // 404 means the role check let the request through: nothing is mounted there yet.
+  // 404 means the role check let the request through: these two have no page of their own.
   it.each([
-    ['passenger', { wallet: 404, owner: 403, admin: 403 }],
+    ['passenger', { wallet: 200, owner: 403, admin: 403 }],
     ['owner', { wallet: 403, owner: 404, admin: 403 }],
     ['admin', { wallet: 403, owner: 403, admin: 404 }],
   ])('%s reaches only their own area', async (token, expected) => {
