@@ -5,6 +5,7 @@ import { authenticate, requireRole } from './auth.js';
 import type { VerifyToken } from './auth.js';
 import type { Db } from './db/client.js';
 import { profiles } from './db/schema.js';
+import { readerRouter } from './reader.js';
 
 export function createApp(db: Db, verifyToken: VerifyToken) {
   const app = express();
@@ -14,6 +15,9 @@ export function createApp(db: Db, verifyToken: VerifyToken) {
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, time: new Date().toISOString() });
   });
+
+  // The conductor phone signs in with its own device token, not a Supabase login.
+  app.use('/api', readerRouter(db));
 
   const signedIn = authenticate(db, verifyToken);
 

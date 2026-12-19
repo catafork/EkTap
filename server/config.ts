@@ -12,3 +12,11 @@ export function requireEnv(name: string): string {
   if (!value) throw new Error(`${name} is not set. Add it to .env, see .env.example.`);
   return value;
 }
+
+/** Conductor phone rules, sent to the phone in /api/sync/state. */
+export const READER_NEGATIVE_LIMIT_PAISA = 5000;
+export const READER_OFFLINE_RIDE_CAP_PER_DAY = 4;
+export const READER_DEBOUNCE_SECONDS = 5;
+
+/** Most taps one /api/sync/events request may carry. The phone sends 100 at a time. */
+export const READER_MAX_EVENTS_PER_SYNC = 500;
