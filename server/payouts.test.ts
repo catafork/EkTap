@@ -88,7 +88,7 @@ describe('split rules', () => {
     expect(await add({ vehicleId: 'DEMO-BUS-1' })).toMatchObject({
       status: 201,
       body: {
-        vehicle: { id: 'DEMO-BUS-1', plate: 'DEMO Kha 2001' },
+        vehicle: { id: 'DEMO-BUS-1', plate: 'Ba 0 Kha 2001' },
         ownerPercent: 60,
         driverPercent: 40,
         dailyFuelPaisa: 0,
@@ -253,9 +253,9 @@ describe('a payout', () => {
       payee: {
         type: 'DRIVER',
         id: await driverIdOf(db, DEMO_PAIRING_CODE),
-        name: 'Demo driver (Koshi Fleet)',
+        name: 'Ram',
       },
-      operator: { id: KOSHI, name: 'Koshi Fleet' },
+      operator: { id: KOSHI, name: 'Ring Road Fleet' },
       amountPaisa: 2040,
       status: 'SENT',
       simulated: true,
@@ -269,8 +269,8 @@ describe('a payout', () => {
       {
         tripId: expect.any(String),
         startedAt: at(1, 9).toISOString(),
-        plate: 'DEMO Kha 2001',
-        routeName: 'Demo route 1',
+        plate: 'Ba 0 Kha 2001',
+        routeName: 'Kalanki to Ratnapark',
         distanceMetres: 18_000,
         farePaisa: 4400,
         sharePaisa: 1320,
@@ -291,7 +291,7 @@ describe('a payout', () => {
     const text = Buffer.from(await csv.arrayBuffer()).toString('utf8');
     expect(text.startsWith('\uFEFFTrip,Began (Nepal time),Plate')).toBe(true);
     const [, first, secondRow, total] = text.trim().split('\r\n');
-    expect(first).toMatch(new RegExp(`^"[^"]+",${daysAgo(1)} 08:00,"DEMO Kha 2001","Demo route 1",4.000,24.00,7.20$`));
+    expect(first).toMatch(new RegExp(`^"[^"]+",${daysAgo(1)} 08:00,"Ba 0 Kha 2001","Kalanki to Ratnapark",4.000,24.00,7.20$`));
     expect(secondRow).toMatch(/,18\.000,44\.00,13\.20$/);
     expect(total).toBe('"Total",,,,,,20.40');
   });
@@ -322,7 +322,7 @@ describe('a payout', () => {
     let isDown = true;
     const { ride, run, list, owed } = await start(async (transfer) => {
       asked.push(transfer);
-      if (isDown && transfer.payeeName.startsWith('Demo driver')) throw new Error('connection lost');
+      if (isDown && transfer.payeeName === 'Ram') throw new Error('connection lost');
       return simulatedTransfer(transfer);
     });
     await ride(at(1, 8));
@@ -569,7 +569,7 @@ describe('lease and EkTap side by side', () => {
     expect(week.vehicles).toEqual([
       {
         id: 'DEMO-BUS-1',
-        plate: 'DEMO Kha 2001',
+        plate: 'Ba 0 Kha 2001',
         dailyLeasePaisa: 5000,
         daysWithData: 2,
         incomePaisa: 11_200,

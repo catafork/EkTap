@@ -103,11 +103,11 @@ describe('owner summary', () => {
       riders: 2,
     });
     expect(byVehicle.map((row) => [row.plate, row.earningsPaisa, row.riders])).toEqual([
-      ['DEMO Kha 2002', 4400, 1],
-      ['DEMO Kha 2001', 3700, 2],
+      ['Ba 0 Kha 2002', 4400, 1],
+      ['Ba 0 Kha 2001', 3700, 2],
     ]);
     const id = await driverIdOf(db, DEMO_PAIRING_CODE);
-    expect(byDriver).toEqual([{ id, name: 'Demo driver (Koshi Fleet)', ...totals }]);
+    expect(byDriver).toEqual([{ id, name: 'Ram', ...totals }]);
   });
 
   it('counts a late sync on the day of the ride', async () => {
@@ -291,10 +291,10 @@ describe('owner trips', () => {
         startedAt: nepalTime('2026-06-02', 23, 59).toISOString(),
         endedAt: nepalTime('2026-06-03', 0, 19).toISOString(),
         settledAt: expect.any(String),
-        operator: { id: 'KOSHI-FLEET', name: 'Koshi Fleet' },
-        vehicle: { id: 'DEMO-BUS-1', plate: 'DEMO Kha 2001' },
-        driver: { id: driverId, name: 'Demo driver (Koshi Fleet)' },
-        route: { id: 'DEMO-R1', name: 'Demo route 1' },
+        operator: { id: 'KOSHI-FLEET', name: 'Ring Road Fleet' },
+        vehicle: { id: 'DEMO-BUS-1', plate: 'Ba 0 Kha 2001' },
+        driver: { id: driverId, name: 'Ram' },
+        route: { id: 'DEMO-R1', name: 'Kalanki to Ratnapark' },
         distanceMetres: 4000,
         fullFarePaisa: 2400,
         discountPaisa: 0,
@@ -339,9 +339,9 @@ describe('clearing', () => {
     const second = await clearing(`after=${first.nextAfter}`);
     expect(second.trips).toMatchObject([
       {
-        operator: { name: 'Biratnagar Tempo (Solo)' },
-        vehicle: { plate: 'DEMO Ha 1001' },
-        route: { name: 'Demo route 1' },
+        operator: { name: 'Maya Tempo (one owner)' },
+        vehicle: { plate: 'Ba 0 Ha 1001' },
+        route: { name: 'Kalanki to Ratnapark' },
         distanceMetres: 4000,
         fullFarePaisa: 2400,
         discountPaisa: 1100,
@@ -406,8 +406,8 @@ describe('clearing', () => {
     const { totals, ledger } = await clearing();
     expect(totals.cardMoneyPaisa).toBe(43_000 - 4400 - 2400 - 500);
     expect(totals.operators).toEqual([
-      { id: 'BRT-TEMPO', name: 'Biratnagar Tempo (Solo)', owedPaisa: 1680 },
-      { id: 'KOSHI-FLEET', name: 'Koshi Fleet', owedPaisa: 3080 },
+      { id: 'BRT-TEMPO', name: 'Maya Tempo (one owner)', owedPaisa: 1680 },
+      { id: 'KOSHI-FLEET', name: 'Ring Road Fleet', owedPaisa: 3080 },
     ]);
     expect(totals.drivers.map((row) => [row.operatorId, row.owedPaisa])).toEqual([
       ['KOSHI-FLEET', 1320 + 500],
@@ -461,8 +461,8 @@ describe('one trip', () => {
     ]);
     const entriesOf = (card: number, owner: number, driver: number) => [
       [uid, card],
-      ['Koshi Fleet', owner],
-      ['Demo driver (Koshi Fleet)', driver],
+      ['Ring Road Fleet', owner],
+      ['Ram', driver],
     ];
     expect(amounts).toEqual([
       ['FARE', entriesOf(-2800, 1960, 840)],

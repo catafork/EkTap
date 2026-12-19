@@ -196,7 +196,7 @@ describe('one owner and another owner’s things', () => {
     const { tempo } = await start();
     const added = await tempo<OwnerVehicle>('POST', '/vehicles', {
       operatorId: TEMPO,
-      plate: 'DEMO Kha 2001',
+      plate: 'Ba 0 Kha 2001',
       kind: 'TEMPO',
       routeId: ROUTE,
     });
@@ -236,7 +236,7 @@ describe('vehicles', () => {
         plate: 'Ko 1 Kha 4567',
         kind: 'BUS',
         routeId: ROUTE,
-        routeName: 'Demo route 1',
+        routeName: 'Kalanki to Ratnapark',
         status: 'ACTIVE',
         dailyLeasePaisa: null,
       },
@@ -267,7 +267,7 @@ describe('vehicles', () => {
   it('cannot share a plate within one operator', async () => {
     const { koshi } = await start();
     const taken = { status: 409, body: { error: 'PLATE_TAKEN' } };
-    const plate = 'demo kha 2001';
+    const plate = 'ba 0 kha 2001';
     expect(await koshi('POST', '/vehicles', { ...BUS, plate })).toMatchObject(taken);
     expect(await koshi('PATCH', '/vehicles/DEMO-BUS-2', { plate })).toMatchObject(taken);
   });
@@ -335,8 +335,8 @@ describe('phones', () => {
     expect(body.items.map((phone) => phone.id)).toEqual([second.deviceId, first.deviceId]);
     expect(body.items[1]).toEqual({
       id: first.deviceId,
-      driver: { id: expect.any(String), name: 'Demo driver (Koshi Fleet)' },
-      vehicle: { id: 'DEMO-BUS-1', plate: 'DEMO Kha 2001' },
+      driver: { id: expect.any(String), name: 'Ram' },
+      vehicle: { id: 'DEMO-BUS-1', plate: 'Ba 0 Kha 2001' },
       status: 'ACTIVE',
       pairedAt: expect.any(String),
       lastSyncAt: expect.any(String),
@@ -411,6 +411,6 @@ describe('pages', () => {
 it('shows an owner their operators', async () => {
   const { koshi } = await start();
   expect((await koshi<Page<OwnerOperator>>('GET', '/operators')).body.items).toEqual([
-    { id: KOSHI, name: 'Koshi Fleet', status: 'APPROVED', ownerPercent: 70 },
+    { id: KOSHI, name: 'Ring Road Fleet', status: 'APPROVED', ownerPercent: 70 },
   ]);
 });

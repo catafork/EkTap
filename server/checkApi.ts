@@ -32,8 +32,10 @@ import type {
   PairDeviceResponse,
   Payout,
   PayoutLine,
+  PhoneCard,
   RouteDetail,
   StartTopUpResponse,
+  StateResponse,
   SyncEventsResponse,
   TopUp,
   TripDetail,
@@ -42,7 +44,7 @@ import type {
   WalletCard,
 } from '../shared/api.js';
 import { PAISA_PER_RUPEE } from '../shared/money.js';
-import { addDays, nepalDay } from '../shared/nepalTime.js';
+import { addDays, nepalDay, nepalDayStart } from '../shared/nepalTime.js';
 import { nepaliDigits, nepaliRupees } from '../shared/nepali.js';
 import { runCardCommand } from './cardCommands.js';
 import { SIGN_IN_MAX_WRONG_TRIES } from './config.js';
@@ -82,7 +84,7 @@ const esewa = await startFakeEsewa();
 /** While true, the pretend bank breaks down when it is asked to pay a driver. */
 let bankBreaksForDrivers = false;
 const { db, call, close, photos } = await startTestApi({ ESEWA: esewa.provider }, async (transfer) => {
-  if (bankBreaksForDrivers && transfer.payeeName.startsWith('Demo driver')) {
+  if (bankBreaksForDrivers && ['Ram', 'Sita'].includes(transfer.payeeName)) {
     throw new Error('the bank stopped answering (on purpose)');
   }
   return simulatedTransfer(transfer);
@@ -112,12 +114,10 @@ async function story(title: string, run: () => Promise<void>): Promise<void> {
 
 const rupees = (paisa: number) => paisa / PAISA_PER_RUPEE;
 
-/** Yesterday in Nepal, which is 5 h 45 min ahead of UTC. */
+/** A time of day in Nepal, yesterday. */
 function yesterday(hour: number, minute = 0): Date {
-  const day = new Date(Date.now() - 24 * 60 * 60_000);
-  return new Date(
-    Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), day.getUTCDate(), hour - 5, minute - 45),
-  );
+  const start = nepalDayStart(addDays(nepalDay(new Date()), -1)) as Date;
+  return new Date(start.getTime() + (hour * 60 + minute) * 60_000);
 }
 
 /** Two newly paired phones for each story, and what their owners and drivers were already owed. */
@@ -153,7 +153,7 @@ await story('The server starts and phones can pair', async () => {
     await call(`/auth/buses?code=${DEMO_TEMPO_PAIRING_CODE}`)
   ).json()) as BusesResponse;
   check("The tempo driver's code lists the tempo by its plate", listed.map((row) => row.plate), [
-    'DEMO Ha 1001',
+    'Ba 0 Ha 1001',
   ]);
   await pairBoth();
   check('A paired phone gets its data', (await call('/sync/state', { token: bus.token })).status, 200);
@@ -666,6 +666,42 @@ await story('An owner changes the split, and compares EkTap with a lease', async
     week.totals.lease.ownerPaisa + week.totals.lease.driverPaisa,
     week.totals.ektap.ownerPaisa + week.totals.ektap.driverPaisa,
   );
+});
+
+await story('A new card may not ride on credit, and a driver sees their share', async () => {
+  await pairBoth();
+  const admin = as(call, 'admin');
+  const uid = '04CC000000000005';
+  await admin('POST', '/cards', { uid, tier: 'REGULAR', openingBalancePaisa: 0 });
+  const onPhone = async () =>
+    (await (await call(`/sync/card/${uid}`, { token: bus.token })).json()) as PhoneCard;
+  const state = async (token: string) =>
+    (await (await call('/sync/state', { token })).json()) as StateResponse;
+  check('An empty new card may not owe', (await onPhone()).canOwe, false);
+
+  const before = (await state(bus.token)).driver;
+  check("The driver's part of a fare is the 40% the owner set", [before.name, before.driverPercent], ['Ram', 40]);
+  const now = Date.now();
+  const { results } = await sync(call, bus.token, [
+    tapAt(new Date(now), 'ON', uid, 0),
+    tapAt(new Date(now + 1000), 'OFF', uid, 4),
+  ]);
+  check('A ride that did happen is still taken', results.map((r) => r.status), ['accepted', 'accepted']);
+  check('Riding does not let the card owe more', (await onPhone()).canOwe, false);
+  const cash = { amountPaisa: 10_000, requestId: randomUUID() };
+  await admin('POST', `/cards/${uid}/cash-top-up`, cash);
+  check('A top-up does', (await onPhone()).canOwe, true);
+
+  const second = await pair(call, 'DEMO-BUS-2', DEMO_PAIRING_CODE);
+  const { today } = (await state(second.token)).driver;
+  check("Ram's other phone counts the ride too", today.trips - before.today.trips, 1);
+  const summary = (await as(call, 'koshiOwner')<OwnerSummary>('GET', '/summary')).body;
+  const shown = summary.byDriver.find((driver) => driver.name === 'Ram');
+  check("It says the same as the owner's page", today, {
+    trips: shown?.trips,
+    farePaisa: shown?.earningsPaisa,
+    driverPaisa: shown?.driverPaisa,
+  });
 });
 
 /** A new card for the passenger's login, with Rs 500 on it. */

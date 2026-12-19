@@ -1,9 +1,20 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FARE_TABLES } from '../../shared/fares.js';
 import { driverIdOf } from '../testApi.js';
 import { DEMO_PAIRING_CODE, insertDemoData } from './demoData.js';
-import { cards, devices, fareTables, operators, splitRules, tapEvents, vehicles } from './schema.js';
+import {
+  cards,
+  devices,
+  drivers,
+  fareTables,
+  ledgerEntries,
+  operators,
+  routes,
+  splitRules,
+  tapEvents,
+  vehicles,
+} from './schema.js';
 import { createTestDb, DEMO_USERS } from './testDb.js';
 
 let db: Awaited<ReturnType<typeof createTestDb>>;
@@ -98,14 +109,54 @@ describe('demo data', () => {
     expect(await read()).toEqual(before);
 
     expect(before.operators.map((row) => [row.name, row.ownerId, row.isDemo])).toEqual([
-      ['Biratnagar Tempo (Solo)', DEMO_USERS.tempoOwner, true],
-      ['Koshi Fleet', DEMO_USERS.koshiOwner, true],
+      ['Maya Tempo (one owner)', DEMO_USERS.tempoOwner, true],
+      ['Ring Road Fleet', DEMO_USERS.koshiOwner, true],
     ]);
     expect(before.vehicles.map((row) => row.kind)).toEqual(['BUS', 'BUS', 'TEMPO']);
     expect(before.fareTables[0].slabs).toEqual(FARE_TABLES[0].slabs);
     expect(before.splitRules.map((row) => [row.ownerPercent, row.driverPercent])).toEqual([
       [70, 30],
       [70, 30],
+    ]);
+  });
+
+  it('gets its new names over the old ones, and nothing else changes', async () => {
+    const read = async () => ({
+      operators: await db.select().from(operators).orderBy(operators.id),
+      routes: await db.select().from(routes).orderBy(routes.id),
+      vehicles: await db.select().from(vehicles).orderBy(vehicles.id),
+      drivers: await db.select().from(drivers).orderBy(drivers.code),
+      cards: await db.select().from(cards).orderBy(cards.id),
+      ledgerEntries: await db.select().from(ledgerEntries).orderBy(ledgerEntries.id),
+    });
+    const fresh = await read();
+    await db.update(operators).set({ name: 'Old company' });
+    await db.update(routes).set({ name: 'Demo route' });
+    await db.update(drivers).set({ name: 'Demo driver' });
+    for (const { id } of fresh.vehicles) {
+      await db.update(vehicles).set({ plate: `DEMO ${id}` }).where(eq(vehicles.id, id));
+    }
+
+    for (let run = 1; run <= 2; run += 1) {
+      await insertDemoData(db, DEMO_USERS);
+      expect(await read()).toEqual(fresh);
+    }
+    expect(fresh.operators.map((row) => [row.id, row.name])).toEqual([
+      ['BRT-TEMPO', 'Maya Tempo (one owner)'],
+      ['KOSHI-FLEET', 'Ring Road Fleet'],
+    ]);
+    expect(fresh.routes.map((row) => [row.id, row.name])).toEqual([
+      ['DEMO-R1', 'Kalanki to Ratnapark'],
+      ['DEMO-R2', 'Ratnapark to Kalanki'],
+    ]);
+    expect(fresh.vehicles.map((row) => [row.id, row.plate])).toEqual([
+      ['DEMO-BUS-1', 'Ba 0 Kha 2001'],
+      ['DEMO-BUS-2', 'Ba 0 Kha 2002'],
+      ['DEMO-TEMPO-1', 'Ba 0 Ha 1001'],
+    ]);
+    expect(fresh.drivers.map((row) => [row.code, row.name])).toEqual([
+      ['DEMO01', 'Ram'],
+      ['DEMO02', 'Sita'],
     ]);
   });
 });

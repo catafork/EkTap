@@ -7,7 +7,7 @@
  *   POST /api/auth/device           pair a phone with a bus, returns its token
  *   POST /api/sync/events           upload taps, each processed at most once
  *   GET  /api/sync/card/:uid        one card, for a card the phone has not seen
- *   GET  /api/sync/state?since=T    route, fares, rules and the cards changed since T
+ *   GET  /api/sync/state?since=T    route, fares, rules, the driver's day and the cards changed since T
  */
 
 import { createHash, randomBytes } from 'node:crypto';
@@ -56,6 +56,7 @@ import {
   cards,
   devices,
   drivers,
+  ledgerEntries,
   ledgerTransactions,
   operators,
   readerEvents,
@@ -70,6 +71,7 @@ import { newId } from './ids.js';
 import { badRequest } from './input.js';
 import type { Unchecked } from './input.js';
 import { postTransaction, reverseTransaction } from './ledger.js';
+import { getDriverToday } from './reports.js';
 import { giveBackTry, takeTry } from './signInTries.js';
 import { fuelTakenToday, ruleAt } from './splitRules.js';
 
@@ -151,14 +153,25 @@ function tierAt(card: typeof cards.$inferSelect, at: Date): Tier {
   return effectiveTier(card.tier, epochSeconds(card.tierExpiry), epochSeconds(at));
 }
 
+/**
+ * Whether money was ever put on a card: a top-up of any kind, or the balance of a
+ * lost card. A fare that was given back is money in too, but nobody paid it.
+ */
+const CAN_OWE = sql<boolean>`coalesce(bool_or(${ledgerEntries.amountPaisa} > 0 and exists (
+  select from ${ledgerTransactions}
+  where ${ledgerTransactions.id} = ${ledgerEntries.transactionId}
+    and ${ledgerTransactions.kind} in ('TOP_UP', 'TRANSFER')
+)), false)`;
+
 /** Cards as the phone stores them. */
 async function phoneCards(db: Db, where: SQL | undefined, now: Date): Promise<PhoneCard[]> {
-  const rows = await selectCards(db, where);
-  return rows.map(({ card, balancePaisa }) => ({
+  const rows = await selectCards(db, where, { canOwe: CAN_OWE });
+  return rows.map(({ card, balancePaisa, canOwe }) => ({
     uid: card.tagSerial,
     passengerType: tierAt(card, now).toLowerCase() as PhoneCard['passengerType'],
     passengerName: null,
     balancePaisa,
+    canOwe,
     blocked: card.status === 'BLOCKED',
     updatedAt: card.updatedAt.toISOString(),
   }));
@@ -626,6 +639,9 @@ export function readerRouter(db: Db): Router {
       .from(vehicles)
       .innerJoin(operators, eq(operators.id, vehicles.operatorId))
       .where(eq(vehicles.id, device.vehicleId));
+    const [driver] = await db.select().from(drivers).where(eq(drivers.id, device.driverId));
+    const { ownerPercent } = await ruleAt(db, device.operatorId, device.vehicleId, now);
+    const today = await getDriverToday(db, device.operatorId, device.driverId);
     const [route] = await db.select().from(routes).where(eq(routes.id, device.routeId));
     const stops = await db
       .select()
@@ -641,6 +657,15 @@ export function readerRouter(db: Db): Router {
     res.json({
       serverTime: now.toISOString(),
       bus,
+      driver: {
+        name: driver.name,
+        driverPercent: 100 - ownerPercent,
+        today: {
+          trips: today.trips,
+          farePaisa: today.earningsPaisa,
+          driverPaisa: today.driverPaisa,
+        },
+      },
       route: {
         id: route.id,
         name: route.name,

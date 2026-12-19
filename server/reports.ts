@@ -325,7 +325,7 @@ export function paidRides(where: SQL): SQL {
     where money.fare > 0`;
 }
 
-/** Limits a query to the operators of one owner. */
+/** Limits a query to the operators of one owner, or to one driver of an operator. */
 type Mine = (operatorId: Column) => SQL;
 
 /**
@@ -459,6 +459,17 @@ export async function getSummary(db: Db, mine: Mine, range: DayRange): Promise<O
       silentPhones: await selectSilentPhones(tx, mine),
     };
   });
+}
+
+/** A driver's figures for today on every phone, as `byDriver` has them in the owner's summary. */
+export async function getDriverToday(
+  db: Db,
+  operatorId: string,
+  driverId: string,
+): Promise<Figures> {
+  const driversOwn: Mine = (column) =>
+    and(eq(column, operatorId), eq(trips.driverId, driverId)) as SQL;
+  return figures((await selectFigures(db, driversOwn, readDays({}))).find(isTotal));
 }
 
 /** One day in a Nepali sentence, filled in with the same totals the summary gives. */
