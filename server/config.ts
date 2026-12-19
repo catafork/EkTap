@@ -7,9 +7,20 @@ export const DB_MAX_CONNECTIONS = 3;
 /** Relative to the repo root, where npm scripts run. */
 export const MIGRATIONS_FOLDER = 'server/db/migrations';
 
+/**
+ * The Supabase project of the rusil-version branch, which is another project with a
+ * database of its own. This one must never migrate it, seed it or run on it.
+ */
+const OTHER_PROJECT = 'nvucvsbamtgeqsjnnczd';
+
 export function requireEnv(name: string): string {
   const value = process.env[name];
   if (!value) throw new Error(`${name} is not set. Add it to .env, see .env.example.`);
+  if (value.includes(OTHER_PROJECT)) {
+    throw new Error(
+      `${name} belongs to the Supabase project of rusil-version. Make a project of your own and put its values in .env: see "Your own database" in README.md.`,
+    );
+  }
   return value;
 }
 

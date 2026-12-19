@@ -15,6 +15,22 @@ npm run dev
 
 `.env.example` says where in Supabase to find each value.
 
+### Your own database
+
+This project has a Supabase project and a Vercel project of its own. It shares
+nothing with the `rusil-version` branch, and refuses to start with that branch's
+values in `.env`.
+
+1. On <https://supabase.com/dashboard> make a **new project**. Note the database
+   password: it is shown once.
+2. Put its four values in `.env`: `VITE_SUPABASE_URL`,
+   `VITE_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY` and `DATABASE_URL`.
+3. Run `npm run db:migrate` and then `npm run db:seed`. The server makes the
+   private bucket for ID photos by itself.
+4. In Supabase, under **Authentication > URL Configuration**, set the Site URL to the
+   address of the site, and add `http://localhost:5173/**` and
+   `https://<the site>/**` as redirect URLs.
+
 `npm run dev` starts both halves: the Vite client on
 <http://localhost:5173> and the Express API on <http://localhost:3001>.
 Vite proxies `/api` to the API, so the client only ever talks to its own
