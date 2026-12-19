@@ -3,13 +3,13 @@ import { Route, Routes } from 'react-router';
 import { SiteHeader } from './components/SiteHeader';
 import { Home } from './pages/Home';
 import { Reader } from './pages/Reader';
-import { Wallet } from './pages/Wallet';
-import { Owner } from './pages/Owner';
-import { Admin } from './pages/Admin';
 import { Lab } from './pages/Lab';
 import { pageTitle } from './ui';
 
-// Loaded on demand so that /reader never runs the login code.
+// Loaded on demand, so that nobody downloads the pages of another role.
+const WalletArea = lazy(async () => ({ default: (await import('./pages/wallet')).WalletArea }));
+const OwnerArea = lazy(async () => ({ default: (await import('./pages/owner')).OwnerArea }));
+const AdminArea = lazy(async () => ({ default: (await import('./pages/admin')).AdminArea }));
 const Login = lazy(async () => ({
   default: (await import('./pages/Login')).Login,
 }));
@@ -21,32 +21,32 @@ export function App() {
   return (
     <div className="min-h-dvh overflow-x-clip">
       <SiteHeader />
-      <main className="mx-auto max-w-6xl px-4 py-8 sm:py-12">
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:py-10">
         <Suspense fallback={<p className="text-muted-foreground">Loading…</p>}>
           <Routes>
             <Route path="/" element={<Home />} />
             <Route path="/reader" element={<Reader />} />
             <Route
-              path="/wallet"
+              path="/wallet/*"
               element={
                 <RequireRole role="PASSENGER">
-                  <Wallet />
+                  <WalletArea />
                 </RequireRole>
               }
             />
             <Route
-              path="/owner"
+              path="/owner/*"
               element={
                 <RequireRole role="OWNER">
-                  <Owner />
+                  <OwnerArea />
                 </RequireRole>
               }
             />
             <Route
-              path="/admin"
+              path="/admin/*"
               element={
                 <RequireRole role="ADMIN">
-                  <Admin />
+                  <AdminArea />
                 </RequireRole>
               }
             />
