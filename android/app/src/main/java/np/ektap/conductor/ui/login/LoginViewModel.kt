@@ -13,6 +13,9 @@ import np.ektap.conductor.data.net.BusDto
 import np.ektap.conductor.data.net.EkTapApi
 import retrofit2.HttpException
 
+/** Marker for a network failure; the screen shows a translated "cannot reach the server" message. */
+const val UNREACHABLE = "unreachable"
+
 data class LoginUi(
     val code: String = "",
     val name: String = "",
@@ -36,9 +39,9 @@ class LoginViewModel(private val repo: EkTapRepository) : ViewModel() {
         }
     }
 
-    fun setCode(v: String) = _ui.update { it.copy(code = v.uppercase().filter { c -> !c.isWhitespace() }, buses = null, selectedBusId = null) }
+    fun setCode(v: String) = _ui.update { it.copy(error = null, code = v.uppercase().filter { c -> !c.isWhitespace() }, buses = null, selectedBusId = null) }
     fun setName(v: String) = _ui.update { it.copy(name = v) }
-    fun setServer(v: String) = _ui.update { it.copy(server = v) }
+    fun setServer(v: String) = _ui.update { it.copy(server = v, error = null) }
     fun selectBus(id: String) = _ui.update { it.copy(selectedBusId = id) }
 
     fun findBuses() = run {
@@ -61,6 +64,8 @@ class LoginViewModel(private val repo: EkTapRepository) : ViewModel() {
                 block()
             } catch (e: HttpException) {
                 _ui.update { it.copy(error = "HTTP ${e.code()}") }
+            } catch (e: java.io.IOException) {
+                _ui.update { it.copy(error = UNREACHABLE) }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _ui.update { it.copy(error = e.message ?: e.javaClass.simpleName) }

@@ -17,6 +17,7 @@
     <string name="choose_bus">आफ्नो बस छान्नुहोस्</string>
     <string name="no_buses">यो कोडका लागि कुनै बस भेटिएन।</string>
     <string name="start_shift">सिफ्ट सुरु गर्नुहोस्</string>
+    <string name="server_unreachable">%1$s मा जोडिन सकिएन। सर्भर ठेगाना र सर्भर चलिरहेको छ कि छैन जाँच गर्नुहोस्।</string>
     <string name="sign_in_error">साइन इन हुन सकेन: %1$s</string>
 
     <string name="synced">सिंक भयो</string>

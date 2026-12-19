@@ -77,6 +77,6 @@ interface EkTapApi {
             return a == 127 || a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
         }
 
-        const val DEFAULT_SERVER = "http://127.0.0.1:3000"
+        const val DEFAULT_SERVER = "http://127.0.0.1:3001/api"
     }
 }

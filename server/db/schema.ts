@@ -57,6 +57,12 @@ export const tripStatusEnum = pgEnum('trip_status', [
   'AUTO_CLOSED',
   'DISPUTED',
 ]);
+export const readerEventTypeEnum = pgEnum('reader_event_type', ['ON', 'OFF', 'END', 'CANCEL']);
+export const readerEventStatusEnum = pgEnum('reader_event_status', [
+  'ACCEPTED',
+  'UNKNOWN_CARD',
+  'NO_OPEN_TRIP',
+]);
 export const payoutStatusEnum = pgEnum('payout_status', ['PENDING', 'PAID']);
 export const ledgerKindEnum = pgEnum('ledger_kind', ['TOP_UP', 'FARE', 'PAYOUT', 'REVERSAL']);
 export const ledgerAccountEnum = pgEnum('ledger_account', [
@@ -81,6 +87,8 @@ export const operators = pgTable('operators', {
     .notNull()
     .references(() => profiles.id),
   isDemo: boolean('is_demo').notNull().default(false),
+  /** Printed on the sticker a conductor's phone is paired with. Null: no pairing. */
+  pairingCode: text('pairing_code').unique(),
 }).enableRLS();
 
 export const fareTables = pgTable(
@@ -101,6 +109,23 @@ export const routes = pgTable('routes', {
   fareRegion: text('fare_region').notNull(),
 }).enableRLS();
 
+/** The stops along a route, in order. The conductor app shows the nearest one. */
+export const routeStops = pgTable(
+  'route_stops',
+  {
+    routeId: varchar('route_id', { length: ROUTE_MAX_LENGTH })
+      .notNull()
+      .references(() => routes.id),
+    seq: integer('seq').notNull(),
+    name: text('name').notNull(),
+    nameNe: text('name_ne'),
+    lat: doublePrecision('lat').notNull(),
+    lng: doublePrecision('lng').notNull(),
+    metresFromStart: integer('metres_from_start').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.routeId, table.seq] })],
+).enableRLS();
+
 export const vehicles = pgTable('vehicles', {
   id: varchar('id', { length: VEHICLE_MAX_LENGTH }).primaryKey(),
   operatorId: varchar('operator_id', { length: OPERATOR_MAX_LENGTH })
@@ -112,16 +137,27 @@ export const vehicles = pgTable('vehicles', {
   kind: vehicleKindEnum('kind').notNull(),
 }).enableRLS();
 
-export const devices = pgTable('devices', {
-  id: varchar('id', { length: DEVICE_ID_MAX_LENGTH }).primaryKey(),
-  vehicleId: varchar('vehicle_id', { length: VEHICLE_MAX_LENGTH })
-    .notNull()
-    .references(() => vehicles.id),
-  driverName: text('driver_name').notNull(),
-  /** As shared/crypto.ts exportPublicKey writes it. */
-  publicKey: text('public_key').notNull().unique(),
-  status: deviceStatusEnum('status').notNull().default('ACTIVE'),
-}).enableRLS();
+export const devices = pgTable(
+  'devices',
+  {
+    id: varchar('id', { length: DEVICE_ID_MAX_LENGTH }).primaryKey(),
+    vehicleId: varchar('vehicle_id', { length: VEHICLE_MAX_LENGTH })
+      .notNull()
+      .references(() => vehicles.id),
+    driverName: text('driver_name').notNull(),
+    /** As shared/crypto.ts exportPublicKey writes it. Set for a device that signs cards. */
+    publicKey: text('public_key').unique(),
+    /** SHA-256 of the bearer token of a conductor phone, which reads card ids only. */
+    tokenHash: text('token_hash').unique(),
+    status: deviceStatusEnum('status').notNull().default('ACTIVE'),
+  },
+  (table) => [
+    check(
+      'devices_one_credential',
+      sql`(${table.publicKey} is not null) <> (${table.tokenHash} is not null)`,
+    ),
+  ],
+).enableRLS();
 
 export const cards = pgTable('cards', {
   id: varchar('id', { length: CARD_ID_MAX_LENGTH }).primaryKey(),
@@ -208,6 +244,43 @@ export const tapEvents = pgTable(
       'tap_events_accepted_has_record',
       sql`${table.status} = 'REJECTED' or ${table.recordAfter} is not null`,
     ),
+  ],
+).enableRLS();
+
+/**
+ * A conductor phone's outbox, one row per tap it recorded. The phone reads only
+ * the card's id (tag serial); the balance lives in the ledger. client_id is the
+ * phone's own id for the tap, so a resent tap is recognised.
+ */
+export const readerEvents = pgTable(
+  'reader_events',
+  {
+    clientId: uuid('client_id').primaryKey(),
+    type: readerEventTypeEnum('type').notNull(),
+    status: readerEventStatusEnum('status').notNull(),
+    /** The tag serial as the phone read it. */
+    cardUid: text('card_uid').notNull(),
+    /** Null when no card has this tag serial. */
+    cardId: varchar('card_id', { length: CARD_ID_MAX_LENGTH }).references(() => cards.id),
+    deviceId: varchar('device_id', { length: DEVICE_ID_MAX_LENGTH })
+      .notNull()
+      .references(() => devices.id),
+    /** The passenger's trip this tap opened or closed. */
+    tripId: varchar('trip_id', { length: TRIP_ID_MAX_LENGTH }).references(() => trips.id),
+    /** The phone's id for the bus run, from start to "end trip". */
+    shiftTripId: text('shift_trip_id').notNull(),
+    odometerMetres: integer('odometer_metres').notNull(),
+    lat: doublePrecision('lat'),
+    lng: doublePrecision('lng'),
+    tappedAt: time('tapped_at').notNull(),
+    receivedAt: time('received_at').notNull().defaultNow(),
+    /** What the server charged. Null for a tap-on or a rejected tap. */
+    farePaisa: paisa('fare_paisa'),
+  },
+  (table) => [
+    index('reader_events_card').on(table.cardId),
+    index('reader_events_device').on(table.deviceId),
+    index('reader_events_trip').on(table.tripId),
   ],
 ).enableRLS();
 
