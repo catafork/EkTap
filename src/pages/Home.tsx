@@ -1,33 +1,47 @@
 import { Link } from 'react-router';
+import type { Role } from '../../shared/roles';
+import { useRole } from '../auth/useRole';
 import { KATHMANDU_VALLEY_DIESEL_PETROL, TIER_DISCOUNT_PERCENT } from '../../shared/fares';
 import { PAISA_PER_RUPEE } from '../../shared/money';
 import { Logo } from '../Logo';
 import { card, filledButton, outlinedButton, panel } from '../ui';
 
-const PLACES = [
+const HOME_PAGE: Record<Role, { path: string; label: string }> = {
+  PASSENGER: { path: '/wallet', label: 'Open my wallet' },
+  OWNER: { path: '/owner', label: 'Open my buses' },
+  ADMIN: { path: '/admin', label: 'Open admin' },
+};
+
+const AUDIENCES = [
   {
-    to: '/wallet',
-    title: 'Wallet',
-    text: 'Passengers see their card balance, top-ups and every trip.',
-  },
-  {
+    title: 'Bus owners',
+    text: 'See what every bus earned today, this week and in total, and which conductor took each fare.',
     to: '/owner',
-    title: 'Owner',
-    text: 'Bus owners follow fares collected and what each conductor earned.',
+    action: 'Open my buses',
   },
   {
-    to: '/admin',
-    title: 'Admin',
-    text: 'Operators, cards, devices and fare tables in one place.',
+    title: 'Conductors and drivers',
+    text: 'The EkTap phone app is the fare reader. Passengers tap on when they board and tap off when they get down.',
+    to: '/reader',
+    action: 'About the app',
+  },
+  {
+    title: 'Passengers',
+    text: 'Top up your card here on the website, then just tap it on the conductor’s phone. No change needed.',
+    to: '/wallet',
+    action: 'Open my wallet',
   },
 ];
 
 const STEPS = [
-  ['Tap on', 'The passenger taps their card when they board. Nothing is charged yet.'],
-  ['Ride', 'The reader keeps the distance travelled, even with no signal.'],
   [
-    'Tap off',
-    'The fare for that distance comes off the card, with any student or senior discount.',
+    'Tap to start',
+    'The passenger taps their card on the conductor’s phone when they board. Nothing is charged yet.',
+  ],
+  ['Ride', 'The phone keeps the distance travelled, even with no signal.'],
+  [
+    'Tap to stop',
+    'The fare for that distance comes off the card, with any student or senior discount, and the owner and driver get their shares.',
   ],
 ] as const;
 
@@ -36,6 +50,7 @@ function rupees(paisa: number): string {
 }
 
 export function Home() {
+  const role = useRole();
   const fares = KATHMANDU_VALLEY_DIESEL_PETROL;
   const topKm = fares.slabs.at(-1)?.upToKm;
 
@@ -44,21 +59,27 @@ export function Home() {
       <section className="grid items-center gap-10 lg:grid-cols-[1.2fr_1fr]">
         <div className="space-y-6">
           <p className="inline-flex items-center gap-2 rounded-full bg-primary-container px-4 py-1.5 text-sm font-medium text-on-primary-container">
-            Kathmandu Valley public transport
+            Cashless fares for Nepal’s buses
           </p>
           <h1 className="text-4xl font-normal leading-tight tracking-tight sm:text-6xl">
             One tap. <span className="text-primary">Fair fare.</span>
           </h1>
           <p className="max-w-xl text-lg text-on-surface-variant">
-            EkTap turns any Android phone into a bus fare reader. Passengers tap on and off with a
-            card and pay for the distance they rode, online or not.
+            EkTap gives your conductor a phone that takes card fares. Passengers tap to start and
+            tap to stop, pay for the distance they rode, and you see every rupee your buses earn.
           </p>
           <div className="flex flex-wrap gap-3">
-            <Link to="/login" className={filledButton}>
-              Log in
-            </Link>
+            {role === null || role === undefined ? (
+              <Link to="/login" className={filledButton}>
+                Log in
+              </Link>
+            ) : (
+              <Link to={HOME_PAGE[role].path} className={filledButton}>
+                {HOME_PAGE[role].label}
+              </Link>
+            )}
             <Link to="/reader" className={outlinedButton}>
-              Open the reader
+              How it works on the bus
             </Link>
           </div>
         </div>
@@ -143,18 +164,16 @@ export function Home() {
 
         <div className="space-y-4">
           <h2 className="text-2xl font-normal">For everyone on board</h2>
-          {PLACES.map((place) => (
+          {AUDIENCES.map((audience) => (
             <Link
-              key={place.to}
-              to={place.to}
-              className={`${card} flex items-center justify-between gap-4 transition hover:bg-surface-container`}
+              key={audience.to}
+              to={audience.to}
+              className={`${card} block transition hover:bg-surface-container`}
             >
-              <span>
-                <span className="block text-lg font-medium">{place.title}</span>
-                <span className="block text-on-surface-variant">{place.text}</span>
-              </span>
-              <span aria-hidden="true" className="text-2xl text-primary">
-                →
+              <span className="block text-lg font-medium">{audience.title}</span>
+              <span className="mt-1 block text-on-surface-variant">{audience.text}</span>
+              <span className="mt-3 block text-sm font-medium text-primary">
+                {audience.action} →
               </span>
             </Link>
           ))}
