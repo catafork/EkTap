@@ -18,13 +18,13 @@ export function BarChart({
           </span>
         )}
         <div
-          className="flex h-40 items-end gap-[2px] border-t border-b border-t-border/50"
+          className="flex h-40 items-end gap-[2px] border-t border-b"
           aria-hidden="true"
         >
           {bars.map((bar, index) => (
             <div key={bar.key} className="group relative flex h-full flex-1 items-end justify-center">
               <div
-                className="w-full max-w-6 rounded-t-[4px] bg-chart-1 transition-opacity group-hover:opacity-75"
+                className="w-full max-w-6 rounded-t-[4px] bg-primary transition-opacity group-hover:opacity-75"
                 style={{
                   height: max === 0 ? 0 : `${(bar.value / max) * 100}%`,
                   // A day with a little money must not look like a day with none.

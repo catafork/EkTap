@@ -1,20 +1,11 @@
-/** Class names shared by pages that are not yet built from shadcn components, so they match them. */
-import { buttonVariants } from '@/components/ui/button';
+/** Class names for the few plain elements that are not made of the components in src/components. */
 
-export const filledButton = buttonVariants({ size: 'lg' });
-export const tonalButton = buttonVariants({ variant: 'secondary', size: 'lg' });
-export const outlinedButton = buttonVariants({ variant: 'outline', size: 'lg' });
+export const card = 'rounded-2xl bg-card p-5 text-card-foreground';
 
-/** A rounded panel with no colour of its own, for panels that bring their own. */
-export const panel = 'rounded-2xl p-6';
-export const card = `${panel} border bg-card text-card-foreground shadow-xs`;
+const button =
+  'inline-flex h-11 items-center justify-center rounded-full px-5 text-sm font-semibold transition ' +
+  'active:scale-[0.97] disabled:pointer-events-none disabled:opacity-45';
+export const filledButton = `${button} bg-primary text-primary-foreground`;
+export const outlinedButton = `${button} bg-accent text-accent-foreground`;
 
-const fieldBase =
-  'w-full rounded-lg border border-input bg-transparent px-3 text-base shadow-xs transition ' +
-  'placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 ' +
-  'focus-visible:ring-ring/30 focus-visible:outline-none';
-export const field = `${fieldBase} h-11`;
-/** The same field at button height, for a field and a button on one line. */
-export const compactField = `${fieldBase} h-10`;
-
-export const pageTitle = 'text-3xl font-semibold tracking-tight sm:text-4xl';
+export const pageTitle = 'text-3xl font-bold tracking-tight';

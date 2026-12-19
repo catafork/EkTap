@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router';
 import { ArrowLeft, Download } from 'lucide-react';
 import type { Payout, PayoutLine } from '../../shared/api';
 import { download, post, useAction, useApi, useList } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Cell,
@@ -14,11 +14,13 @@ import {
   Notice,
   PageHeader,
   Panel,
+  Plate,
   Stat,
+  Stats,
   Table,
   Tag,
-  textOf,
   TextInput,
+  textOf,
 } from '@/components/kit';
 import type { Tone } from '@/components/kit';
 import { dateTime, dayOf, fullDate, km, rupees } from '@/format';
@@ -154,7 +156,7 @@ export function PayoutStatement({ area }: { area: Area }) {
       <Simulated />
       {markedFailed && <Notice>It will be in the next payout.</Notice>}
       {message !== '' && <Notice tone="bad">{message}</Notice>}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <Stats>
         <Stat label="Amount" value={rupees(payout.amountPaisa)} />
         <Stat
           label="Status"
@@ -167,7 +169,7 @@ export function PayoutStatement({ area }: { area: Area }) {
             <span className="font-mono text-base break-all">{payout.transferReference ?? '—'}</span>
           }
         />
-      </div>
+      </Stats>
       <Panel title="What it pays for" hint="The shares add up to the amount.">
         <ListBody list={lines} empty="Nothing.">
           {(items) => (
@@ -184,7 +186,7 @@ export function PayoutStatement({ area }: { area: Area }) {
                     )}
                   </Cell>
                   <Cell>
-                    <span className="block">{line.plate ?? '—'}</span>
+                    <span className="md:block">{line.plate === null ? '—' : <Plate>{line.plate}</Plate>}</span>
                     <span className="block text-xs text-muted-foreground">{line.routeName}</span>
                   </Cell>
                   <Cell className="tabular-nums">{km(line.distanceMetres)}</Cell>

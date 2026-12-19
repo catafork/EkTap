@@ -1,5 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="EkTap">
-  <rect width="512" height="512" fill="#000000" />
-  <text x="256" y="256" fill="#ffffff" font-family="sans-serif" font-size="200"
-        text-anchor="middle" dominant-baseline="central">Ek</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-label="EkTap">
+  <rect width="40" height="40" fill="#0a5c42" />
+  <path d="M11 29V22a5 5 0 0 1 5-5h8a5 5 0 0 0 5-5" fill="none" stroke="white" stroke-width="4" stroke-linecap="round" />
+  <circle cx="11" cy="29" r="4.5" fill="white" />
+  <circle cx="29" cy="11" r="4.5" fill="#0a5c42" stroke="white" stroke-width="3.5" />
 </svg>

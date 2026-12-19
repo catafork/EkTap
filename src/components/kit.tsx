@@ -1,14 +1,13 @@
-/** The pieces every signed-in page is made of, so that they all look and behave alike. */
+/** The pieces every page is made of, so that they all look and behave alike. */
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ComponentProps, FormEvent, ReactNode } from 'react';
 import { Dialog } from 'radix-ui';
-import { Loader2, X } from 'lucide-react';
+import { Check, Loader2, TriangleAlert, X } from 'lucide-react';
 import { errorText } from '@/api';
 import type { List } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import { cn } from '@/lib/utils';
-import { compactField } from '@/ui';
 
 // ---- Page ----
 
@@ -23,16 +22,18 @@ export function PageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <header className="flex flex-wrap items-start justify-between gap-4">
+    <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+      <title>{`${title} · EkTap`}</title>
       <div className="max-w-2xl">
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{title}</h1>
-        {children && <p className="mt-1.5 text-muted-foreground">{children}</p>}
+        <h1 className="text-3xl font-bold tracking-tight">{title}</h1>
+        {children && <p className="mt-1 text-muted-foreground">{children}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
 }
 
+/** A group of related things on a sheet of its own. Its title sits above it. */
 export function Panel({
   title,
   hint,
@@ -47,20 +48,27 @@ export function Panel({
   children: ReactNode;
 }) {
   return (
-    <section
-      className={cn('min-w-0 rounded-2xl border bg-card text-card-foreground shadow-xs', className)}
-    >
+    <section className={cn('min-w-0', className)}>
       {(title !== undefined || actions) && (
-        <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5">
+        <div className="mb-3 flex flex-wrap items-end justify-between gap-3">
           <div>
-            {title && <h2 className="font-semibold">{title}</h2>}
-            {hint && <p className="mt-0.5 text-sm text-muted-foreground">{hint}</p>}
+            {title && <h2 className="text-lg font-semibold">{title}</h2>}
+            {hint && <p className="text-sm text-muted-foreground">{hint}</p>}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
       )}
-      <div className="p-5">{children}</div>
+      <div className="rounded-2xl bg-card p-5 text-card-foreground">{children}</div>
     </section>
+  );
+}
+
+/** Figures that belong together, side by side on one sheet. */
+export function Stats({ children }: { children: ReactNode }) {
+  return (
+    <dl className="grid grid-cols-2 gap-x-6 gap-y-5 rounded-2xl bg-card p-5 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+      {children}
+    </dl>
   );
 }
 
@@ -74,10 +82,10 @@ export function Stat({
   note?: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border bg-card p-5 shadow-xs">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</p>
-      {note && <p className="mt-1 text-xs text-muted-foreground">{note}</p>}
+    <div className="min-w-0">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="mt-0.5 font-display text-xl font-semibold tabular-nums">{value}</dd>
+      {note && <dd className="text-xs text-muted-foreground">{note}</dd>}
     </div>
   );
 }
@@ -85,33 +93,52 @@ export function Stat({
 const TONES = {
   neutral: 'bg-muted text-muted-foreground',
   info: 'bg-accent text-accent-foreground',
-  good: 'bg-success/12 text-success',
+  good: 'text-muted-foreground',
   warning: 'bg-warning text-warning-foreground',
   bad: 'bg-destructive/10 text-destructive',
 };
 export type Tone = keyof typeof TONES;
 
+/** What is fine is only a tick in plain grey: colour is for what needs someone. */
 export function Tag({ tone = 'neutral', children }: { tone?: Tone; children: ReactNode }) {
   return (
     <span
       className={cn(
-        'inline-flex h-5.5 items-center gap-1 rounded-full px-2 text-xs font-medium whitespace-nowrap',
+        'inline-flex h-6 items-center gap-1 rounded-full text-xs font-medium whitespace-nowrap',
         TONES[tone],
+        tone !== 'good' && 'px-2.5',
       )}
     >
+      {tone === 'good' && <Check className="size-3.5" />}
       {children}
     </span>
   );
 }
 
 export function Notice({ tone = 'info', children }: { tone?: Tone; children: ReactNode }) {
+  const needsLook = tone === 'bad' || tone === 'warning';
   return (
     <div
       role={tone === 'bad' ? 'alert' : 'status'}
-      className={cn('rounded-xl px-4 py-3 text-sm', TONES[tone])}
+      className={cn(
+        'flex gap-2.5 rounded-xl px-4 py-3 text-sm',
+        TONES[tone === 'good' ? 'info' : tone],
+      )}
     >
-      {children}
+      {needsLook && <TriangleAlert className="mt-0.5 size-4 shrink-0" />}
+      <div className="min-w-0">{children}</div>
     </div>
+  );
+}
+
+/** A vehicle's number, as it is on the vehicle: white on black, like every public one in Nepal. */
+export function Plate({ children }: { children: string }) {
+  return (
+    <span className="inline-block rounded-[5px] bg-[#111] p-[2px] align-middle dark:bg-black">
+      <span className="block rounded-[3px] border border-white/70 px-1.5 font-display text-sm leading-5 font-semibold whitespace-nowrap text-white">
+        {children}
+      </span>
+    </span>
   );
 }
 
@@ -119,10 +146,10 @@ export function Notice({ tone = 'info', children }: { tone?: Tone; children: Rea
 
 export function Loading() {
   return (
-    <div aria-label="Loading" role="status" className="space-y-4">
-      <div className="h-8 w-56 animate-pulse rounded-lg bg-muted" />
-      <div className="h-28 animate-pulse rounded-2xl bg-muted" />
-      <div className="h-64 animate-pulse rounded-2xl bg-muted" />
+    <div aria-label="Loading" role="status" className="space-y-6">
+      <div className="h-10 w-56 animate-pulse rounded-lg bg-muted" />
+      <div className="h-24 animate-pulse rounded-2xl bg-card" />
+      <div className="h-72 animate-pulse rounded-2xl bg-card" />
     </div>
   );
 }
@@ -131,7 +158,7 @@ export function LoadFailed({ onRetry }: { onRetry: () => void }) {
   return (
     <Notice tone="bad">
       Could not load this. Check your connection.{' '}
-      <button type="button" onClick={onRetry} className="font-medium underline underline-offset-4">
+      <button type="button" onClick={onRetry} className="font-semibold underline underline-offset-4">
         Try again
       </button>
     </Notice>
@@ -148,20 +175,34 @@ export function NotFound() {
 
 // ---- Tables ----
 
-export function Table({ head, children }: { head: ReactNode[]; children: ReactNode }) {
+/** A table, which turns into a list on a narrow screen: there each cell carries its heading. */
+export function Table({ head, children }: { head: string[]; children: ReactNode }) {
+  const body = useRef<HTMLTableSectionElement>(null);
+  useEffect(() => {
+    for (const row of body.current?.rows ?? []) {
+      let column = 0;
+      for (const cell of row.cells) {
+        if (head[column]) cell.dataset.label = head[column];
+        column += cell.colSpan;
+      }
+    }
+  });
   return (
-    <div className="-mx-5 overflow-x-auto px-5">
-      <table className="w-full text-left text-sm">
+    <div className="overflow-x-auto">
+      <table className="stack w-full text-left text-sm">
         <thead>
           <tr className="border-b text-xs text-muted-foreground">
             {head.map((heading, index) => (
-              <th key={index} scope="col" className="py-2 pr-4 font-medium whitespace-nowrap last:pr-0">
+              <th key={index} scope="col" className="pr-5 pb-2 font-medium whitespace-nowrap last:pr-0">
                 {heading}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="[&>tr]:border-b [&>tr]:border-border/60 [&>tr:last-child]:border-0">
+        <tbody
+          ref={body}
+          className="[&>tr]:border-b [&>tr:last-child]:border-0"
+        >
           {children}
         </tbody>
       </table>
@@ -170,7 +211,7 @@ export function Table({ head, children }: { head: ReactNode[]; children: ReactNo
 }
 
 export function Cell({ className, ...props }: ComponentProps<'td'>) {
-  return <td className={cn('py-3 pr-4 align-middle last:pr-0', className)} {...props} />;
+  return <td className={cn('py-3 pr-5 align-middle last:pr-0', className)} {...props} />;
 }
 
 /** A list that comes in pages: its rows, or why there are none, and a button for more. */
@@ -195,8 +236,8 @@ export function ListBody<T>({
     <>
       {children(list.items)}
       {list.hasMore && (
-        <div className="mt-4 text-center">
-          <Button variant="outline" size="lg" onClick={() => void list.more()}>
+        <div className="mt-5 text-center">
+          <Button variant="outline" onClick={() => void list.more()}>
             Show more
           </Button>
         </div>
@@ -205,7 +246,46 @@ export function ListBody<T>({
   );
 }
 
+// ---- Choosing ----
+
+/** One of a few equal choices, all in view. */
+export function Segmented<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly (readonly [T, string])[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={label}
+      className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-secondary p-1 [scrollbar-width:none]"
+    >
+      {options.map(([option, name]) => (
+        <button
+          key={option}
+          type="button"
+          role="radio"
+          aria-checked={option === value}
+          onClick={() => onChange(option)}
+          className="h-9 shrink-0 rounded-full px-4 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors aria-checked:bg-card aria-checked:text-foreground aria-checked:shadow-sm md:h-8"
+        >
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // ---- Forms ----
+
+const FIELD =
+  'h-11 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-base text-foreground placeholder:text-muted-foreground md:h-10 md:text-sm';
 
 export function Field({
   label,
@@ -226,11 +306,11 @@ export function Field({
 }
 
 export function TextInput({ className, ...props }: ComponentProps<'input'>) {
-  return <input className={cn(compactField, className)} {...props} />;
+  return <input className={cn(FIELD, className)} {...props} />;
 }
 
 export function Select({ className, ...props }: ComponentProps<'select'>) {
-  return <select className={cn(compactField, 'pr-8', className)} {...props} />;
+  return <select className={cn(FIELD, 'pr-8', className)} {...props} />;
 }
 
 /**
@@ -286,13 +366,18 @@ export function ActionDialog({
         <form onSubmit={run} className="space-y-4">
           {children}
           {problem !== '' && <Notice tone="bad">{problem}</Notice>}
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex justify-end gap-2 pt-2 max-md:[&>button]:flex-1">
             <Dialog.Close asChild>
-              <Button type="button" variant="ghost" size="lg">
+              <Button type="button" variant="secondary" size="lg">
                 Cancel
               </Button>
             </Dialog.Close>
-            <Button type="submit" size="lg" variant={danger ? 'destructive' : 'default'} disabled={busy}>
+            <Button
+              type="submit"
+              size="lg"
+              disabled={busy}
+              className={danger ? 'bg-destructive text-white hover:bg-destructive/90 dark:text-black' : ''}
+            >
               {busy && <Loader2 className="animate-spin" />}
               {submit}
             </Button>
@@ -303,7 +388,7 @@ export function ActionDialog({
   );
 }
 
-/** The window itself, for a Dialog.Root that brings its own content. */
+/** The window itself: a sheet from the bottom on a phone, in the middle on a wide screen. */
 export function DialogWindow({
   title,
   description,
@@ -315,22 +400,25 @@ export function DialogWindow({
 }) {
   return (
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/40 data-open:animate-in data-open:fade-in-0" />
+      <Dialog.Overlay className="fixed inset-0 z-50 animate-fade bg-black/45" />
       <Dialog.Content
         {...(description ? {} : { 'aria-describedby': undefined })}
-        className="fixed inset-x-4 top-1/2 z-50 mx-auto max-h-[90dvh] max-w-lg -translate-y-1/2 overflow-y-auto rounded-2xl border bg-popover p-6 text-popover-foreground shadow-xl data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95"
+        className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] animate-rise overflow-y-auto rounded-t-[1.75rem] bg-popover p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] text-popover-foreground md:inset-x-4 md:top-1/2 md:bottom-auto md:mx-auto md:max-w-lg md:-translate-y-1/2 md:rounded-[1.75rem] md:pb-6"
       >
-        <div className="mb-4 flex items-start justify-between gap-4">
+        <div className="mb-5 flex items-start justify-between gap-4">
           <div>
-            <Dialog.Title className="text-lg font-semibold">{title}</Dialog.Title>
+            <Dialog.Title className="text-xl font-bold">{title}</Dialog.Title>
             {description && (
               <Dialog.Description className="mt-1 text-sm text-muted-foreground">
                 {description}
               </Dialog.Description>
             )}
           </div>
-          <Dialog.Close aria-label="Close" className="rounded-md p-1 text-muted-foreground hover:bg-muted">
-            <X className="size-4" />
+          <Dialog.Close
+            aria-label="Close"
+            className="-mt-1.5 -mr-1.5 flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+          >
+            <X className="size-5" />
           </Dialog.Close>
         </div>
         {children}

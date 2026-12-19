@@ -1,8 +1,9 @@
 import { Link } from 'react-router';
 import type { TripRecord } from '../../shared/api';
-import { Cell, Table, Tag } from '@/components/kit';
+import { Cell, Plate, Table, Tag } from '@/components/kit';
 import type { Tone } from '@/components/kit';
-import { dateTime, km, rupees } from '@/format';
+import { RideLine } from '@/components/RideLine';
+import { dateTime, rupees } from '@/format';
 
 const STATUS: Record<TripRecord['status'], [Tone, string]> = {
   OPEN: ['info', 'On board'],
@@ -21,7 +22,7 @@ const money = (paisa: number | null) => (paisa === null ? '—' : rupees(paisa))
 /** Trips with how each fare was shared. Give `link` where a trip has a page of its own. */
 export function TripTable({ trips, link }: { trips: TripRecord[]; link?: (id: string) => string }) {
   return (
-    <Table head={['Began', 'Bus', 'Driver', 'Distance', 'Status', 'Fare', 'Owner', 'Driver’s share']}>
+    <Table head={['Began', 'Bus', 'Driver', 'Ride', 'Status', 'Fare', 'Owner’s share', 'Driver’s share']}>
       {trips.map((trip) => (
         <tr key={trip.id}>
           <Cell className="whitespace-nowrap">
@@ -34,11 +35,15 @@ export function TripTable({ trips, link }: { trips: TripRecord[]; link?: (id: st
             )}
           </Cell>
           <Cell>
-            <span className="block font-medium whitespace-nowrap">{trip.vehicle.plate}</span>
-            <span className="block text-xs text-muted-foreground">{trip.route.name}</span>
+            <span className="md:block">
+              <Plate>{trip.vehicle.plate}</Plate>
+            </span>
+            <span className="text-xs text-muted-foreground max-md:hidden">{trip.route.name}</span>
           </Cell>
           <Cell>{trip.driver.name}</Cell>
-          <Cell className="tabular-nums">{km(trip.distanceMetres)}</Cell>
+          <Cell>
+            <RideLine metres={trip.distanceMetres} />
+          </Cell>
           <Cell>
             <TripStatus status={trip.status} />
           </Cell>

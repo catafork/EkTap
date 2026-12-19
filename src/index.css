@@ -1,112 +1,238 @@
 @import 'tailwindcss';
-@import 'tw-animate-css';
-@import 'shadcn/tailwind.css';
-@import '@fontsource-variable/geist';
+@import '@fontsource-variable/anek-latin/wght.css';
 
 /* Dark mode follows the device setting. */
 @custom-variant dark (@media (prefers-color-scheme: dark));
 
 @theme inline {
-  --font-sans: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-heading: var(--font-sans);
+  /* Reading text is the device's own font, and so is all Nepali. Headings are Anek. */
+  --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Nirmala UI', 'Noto Sans Devanagari', sans-serif;
+  --font-display: 'Anek Latin Variable', -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.125rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.3125rem;
+  --text-base: 1.0625rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.875rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 2.375rem;
+  --text-3xl--line-height: 2.5rem;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
-  --color-card-foreground: var(--card-foreground);
+  --color-card-foreground: var(--foreground);
   --color-popover: var(--popover);
-  --color-popover-foreground: var(--popover-foreground);
+  --color-popover-foreground: var(--foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
-  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary-foreground: var(--foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
-  --color-border: var(--border);
-  --color-input: var(--input);
-  --color-ring: var(--ring);
-  /* Not in shadcn: money in, and a heads-up. */
-  --color-success: var(--success);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
-  --color-chart-1: var(--chart-1);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--primary);
+
+  --radius-lg: 0.75rem;
+  --radius-xl: 0.875rem;
+  --radius-2xl: 1.25rem;
+
+  --animate-fade: fade 0.2s ease-out;
+  --animate-rise: rise 0.35s cubic-bezier(0.32, 0.72, 0, 1);
+
+  @keyframes fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @keyframes rise {
+    from {
+      opacity: 0;
+      translate: 0 2rem;
+    }
+  }
 }
 
-/* shadcn's neutral palette with EkTap blue as the primary colour. */
+/*
+ * One green, for what can be done and where you are. What is fine stays plain, so
+ * that orange (look at this) and red (this cannot be undone) stand out.
+ */
 :root {
-  --radius: 0.75rem;
-  --background: oklch(0.99 0.002 260);
-  --foreground: oklch(0.16 0.01 260);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.16 0.01 260);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.16 0.01 260);
-  --primary: oklch(0.53 0.21 262);
-  --primary-foreground: oklch(0.99 0 0);
-  --secondary: oklch(0.96 0.008 260);
-  --secondary-foreground: oklch(0.21 0.01 260);
-  --muted: oklch(0.965 0.006 260);
-  --muted-foreground: oklch(0.5 0.015 260);
-  --accent: oklch(0.95 0.025 262);
-  --accent-foreground: oklch(0.35 0.15 262);
-  --destructive: oklch(0.58 0.22 27);
-  --border: oklch(0.92 0.006 260);
-  --input: oklch(0.9 0.008 260);
-  --ring: oklch(0.53 0.21 262);
-  --success: oklch(0.55 0.15 150);
-  --warning: oklch(0.95 0.07 90);
-  --warning-foreground: oklch(0.38 0.08 70);
-  --chart-1: oklch(0.53 0.21 262);
+  --background: #f0f3f1;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --foreground: #12201a;
+  --muted-foreground: #53615a;
+  --primary: #0a6b4b;
+  --primary-foreground: #ffffff;
+  --accent: #d9eae2;
+  --accent-foreground: #07513a;
+  --secondary: #e3e8e5;
+  --muted: #e9edeb;
+  --border: #dbe1de;
+  --input: #84918a;
+  --destructive: #b3261e;
+  --warning: #fde8cf;
+  --warning-foreground: #7a3c00;
+  --bar: rgb(240 243 241 / 0.92);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: oklch(0.15 0.008 260);
-    --foreground: oklch(0.97 0.003 260);
-    --card: oklch(0.19 0.01 260);
-    --card-foreground: oklch(0.97 0.003 260);
-    --popover: oklch(0.21 0.01 260);
-    --popover-foreground: oklch(0.97 0.003 260);
-    --primary: oklch(0.68 0.16 258);
-    --primary-foreground: oklch(0.15 0.03 260);
-    --secondary: oklch(0.25 0.012 260);
-    --secondary-foreground: oklch(0.97 0.003 260);
-    --muted: oklch(0.24 0.01 260);
-    --muted-foreground: oklch(0.7 0.012 260);
-    --accent: oklch(0.27 0.05 262);
-    --accent-foreground: oklch(0.85 0.08 258);
-    --destructive: oklch(0.7 0.19 22);
-    --border: oklch(1 0 0 / 10%);
-    --input: oklch(1 0 0 / 15%);
-    --ring: oklch(0.68 0.16 258);
-    --success: oklch(0.75 0.15 150);
-    --warning: oklch(0.32 0.06 80);
-    --warning-foreground: oklch(0.92 0.08 90);
-    --chart-1: oklch(0.68 0.16 258);
+    --background: #0a0f0d;
+    --card: #151c19;
+    --popover: #1b2420;
+    --foreground: #eff5f2;
+    --muted-foreground: #9caba4;
+    --primary: #4fc794;
+    --primary-foreground: #00261a;
+    --accent: #16382b;
+    --accent-foreground: #92e6c1;
+    --secondary: #26302b;
+    --muted: #1e2723;
+    --border: #28322d;
+    --input: #66746d;
+    --destructive: #ff8a80;
+    --warning: #3b2708;
+    --warning-foreground: #ffc988;
+    --bar: rgb(10 15 13 / 0.9);
   }
 }
 
 @layer base {
   html {
     color-scheme: light dark;
+    -webkit-text-size-adjust: 100%;
   }
   * {
-    @apply border-border outline-ring/50;
+    @apply border-border;
   }
   body {
-    @apply bg-background font-sans text-foreground antialiased;
+    @apply bg-background font-sans text-base text-foreground antialiased;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display;
   }
   button:not(:disabled),
-  [role='button']:not(:disabled) {
+  summary {
     cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid var(--primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Bars that float over the page, and nothing else. */
+@utility bar-glass {
+  background: var(--bar);
+  backdrop-filter: blur(20px) saturate(180%);
+}
+
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+  .bar-glass {
+    background: var(--card);
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --border: var(--input);
+    --muted-foreground: var(--foreground);
+  }
+}
+
+/* The sheet around a list has its own edge, so the first and last rows need none. */
+:is(ul, dl).divide-y > :first-child {
+  padding-top: 0;
+}
+:is(ul, dl).divide-y > :last-child {
+  padding-bottom: 0;
+}
+.stack > tbody > tr:last-child > td {
+  padding-bottom: 0;
+}
+
+/*
+ * A table on a narrow screen: each row is a small block, and each cell says what it
+ * is. The Table component writes the labels.
+ */
+@media (width < 48rem) {
+  .stack {
+    display: block;
+    & thead {
+      position: absolute;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+    }
+    & > tbody {
+      display: block;
+    }
+    & > tbody > tr {
+      display: block;
+      padding-block: 0.875rem;
+      &:first-child {
+        padding-top: 0;
+      }
+      &:last-child {
+        padding-bottom: 0;
+      }
+    }
+    & > tbody > tr > td {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 1rem;
+      padding: 0.1875rem 0;
+      text-align: right;
+    }
+    & > tbody > tr > td[data-label]::before {
+      content: attr(data-label);
+      flex-shrink: 0;
+      color: var(--muted-foreground);
+      text-align: left;
+    }
+    & > tbody > tr > td:first-child {
+      text-align: left;
+    }
+    & > tbody > tr > td:first-child::before {
+      content: none;
+    }
+    & > tbody > tr > td:empty {
+      display: none;
+    }
+    & > tbody > tr > td[colspan] {
+      display: block;
+      text-align: left;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }

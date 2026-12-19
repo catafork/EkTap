@@ -1,31 +1,27 @@
-/** The EkTap mark: contactless waves on a blue tile, as on the apps' icons. */
+/**
+ * The EkTap mark: one ride. A dot where you tap on, a ring where you tap off, and the
+ * road between them. The same drawing is in public/icon.svg.
+ */
 export function Logo({
   className = 'size-9',
   tone = 'theme',
 }: {
   className?: string;
-  /** onBrand: white waves only, for use on the blue card. */
+  /** onBrand: white on green that is already there. */
   tone?: 'theme' | 'onBrand';
 }) {
-  const onBrand = tone === 'onBrand';
   return (
     <svg viewBox="0 0 40 40" className={className} aria-hidden="true">
-      {!onBrand && (
-        <>
-          <defs>
-            <linearGradient id="ektap-logo" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0" stopColor="#0b57d0" />
-              <stop offset="1" stopColor="#4c8df6" />
-            </linearGradient>
-          </defs>
-          <rect width="40" height="40" rx="11" fill="url(#ektap-logo)" />
-        </>
-      )}
-      <g fill="none" strokeLinecap="round" strokeWidth="3" className="stroke-white">
-        <path d="M14 16.5a5 5 0 0 1 0 7" />
-        <path d="M19 13a10 10 0 0 1 0 14" />
-        <path d="M24 9.5a15 15 0 0 1 0 21" />
-      </g>
+      {tone === 'theme' && <rect width="40" height="40" rx="10" fill="#0a5c42" />}
+      <path
+        d="M11 29V22a5 5 0 0 1 5-5h8a5 5 0 0 0 5-5"
+        fill="none"
+        stroke="white"
+        strokeWidth="4"
+        strokeLinecap="round"
+      />
+      <circle cx="11" cy="29" r="4.5" fill="white" />
+      <circle cx="29" cy="11" r="4.5" fill="#0a5c42" stroke="white" strokeWidth="3.5" />
     </svg>
   );
 }
