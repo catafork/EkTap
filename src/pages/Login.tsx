@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import type { Role } from '../../shared/roles';
 import { fetchRole, supabase } from '../auth/supabase';
+import { Logo } from '../Logo';
+import { field, filledButton, outlinedButton } from '../ui';
 
 const HOME: Record<Role, string> = {
   PASSENGER: '/wallet',
@@ -48,28 +50,50 @@ export function Login() {
   }
 
   return (
-    <>
-      <h1>Log in</h1>
-      <form onSubmit={submit}>
-        <p>
-          <label>
-            Email <input name="email" type="email" autoComplete="email" required />
+    <div className="mx-auto max-w-md">
+      <div className="space-y-6 rounded-3xl bg-surface p-8 shadow-sm ring-1 ring-outline-variant/60 sm:p-10">
+        <div className="space-y-3">
+          <Logo className="size-12" />
+          <h1 className="text-3xl font-normal tracking-tight">Log in</h1>
+          <p className="text-on-surface-variant">
+            Use your EkTap account to see your wallet or your buses.
+          </p>
+        </div>
+        <form onSubmit={submit} className="space-y-4">
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium text-on-surface-variant">Email</span>
+            <input name="email" type="email" autoComplete="email" required className={field} />
           </label>
-        </p>
-        <p>
-          <label>
-            Password{' '}
-            <input name="password" type="password" autoComplete="current-password" required />
+          <label className="block space-y-1.5">
+            <span className="text-sm font-medium text-on-surface-variant">Password</span>
+            <input
+              name="password"
+              type="password"
+              autoComplete="current-password"
+              required
+              className={field}
+            />
           </label>
+          <div className="flex flex-wrap justify-end gap-3 pt-2">
+            <button type="submit" value="create" disabled={busy} className={outlinedButton}>
+              Create account
+            </button>
+            <button type="submit" value="sign-in" disabled={busy} className={filledButton}>
+              Sign in
+            </button>
+          </div>
+        </form>
+        <p
+          role="status"
+          className={
+            message === ''
+              ? 'hidden'
+              : 'rounded-xl bg-surface-container-high px-4 py-3 text-sm text-on-surface'
+          }
+        >
+          {message}
         </p>
-        <button type="submit" value="sign-in" disabled={busy}>
-          Sign in
-        </button>{' '}
-        <button type="submit" value="create" disabled={busy}>
-          Create account
-        </button>
-      </form>
-      <p role="status">{message}</p>
-    </>
+      </div>
+    </div>
   );
 }

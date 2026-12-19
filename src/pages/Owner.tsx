@@ -1,3 +1,10 @@
+import { Placeholder } from './Placeholder';
+
 export function Owner() {
-  return <h1>Owner</h1>;
+  return (
+    <Placeholder
+      title="Owner"
+      purpose="Your buses, the fares they collected and what each conductor earned."
+    />
+  );
 }

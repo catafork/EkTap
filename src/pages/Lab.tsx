@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { utf8ByteLength } from '../../shared/bytes';
 import { LAB_PAYLOAD_BYTES, buildLabPayload } from '../../shared/labPayload';
+import { card, filledButton, outlinedButton, pageTitle, panel } from '../ui';
 
 /** How long to wait for the read-back event after a write before calling it a failure. */
 const VERIFY_TIMEOUT_MS = 10_000;
@@ -40,6 +41,12 @@ function firstTextRecord(message: NDEFMessage): string | null {
   return null;
 }
 
+const RESULT_STYLE: Record<LogEntry['status'], string> = {
+  info: '',
+  pass: 'rounded-md bg-success-container px-2 py-0.5 font-medium text-success',
+  fail: 'rounded-md bg-error-container px-2 py-0.5 font-medium text-error',
+};
+
 function describeError(error: unknown): string {
   if (error instanceof DOMException) return `${error.name}: ${error.message}`;
   if (error instanceof Error) return error.message;
@@ -53,7 +60,10 @@ export function Lab() {
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [passed, setPassed] = useState(0);
   const [failed, setFailed] = useState(0);
-  const [tag, setTag] = useState<{ serialNumber: string; byteSize: number } | null>(null);
+  const [tag, setTag] = useState<{
+    serialNumber: string;
+    byteSize: number;
+  } | null>(null);
 
   const phaseRef = useRef<Phase>(supported ? 'idle' : 'unsupported');
   const readerRef = useRef<NDEFReader | null>(null);
@@ -72,7 +82,13 @@ export function Lab() {
   const append = useCallback(
     (label: string, ms: number | null, detail: string, status: LogEntry['status']) => {
       keyRef.current += 1;
-      const entry: LogEntry = { key: keyRef.current, label, ms, detail, status };
+      const entry: LogEntry = {
+        key: keyRef.current,
+        label,
+        ms,
+        detail,
+        status,
+      };
       setEntries((previous) => [entry, ...previous]);
     },
     [],
@@ -111,7 +127,12 @@ export function Lab() {
     }
 
     const wroteAt = performance.now();
-    append('Write', wroteAt - startedAt, `${LAB_PAYLOAD_BYTES}-byte JSON text record written.`, 'info');
+    append(
+      'Write',
+      wroteAt - startedAt,
+      `${LAB_PAYLOAD_BYTES}-byte JSON text record written.`,
+      'info',
+    );
     markRef.current = wroteAt;
     movePhase('verifying');
 
@@ -220,83 +241,150 @@ export function Lab() {
 
   if (!supported) {
     return (
-      <article>
-        <h1>NFC lab</h1>
-        <h2>Web NFC is not available</h2>
-        <p>
-          This browser does not expose <code>NDEFReader</code>, so the lab cannot run. Web NFC
-          needs Chrome for Android 89 or later, on a phone with NFC switched on, over HTTPS or
-          localhost. It does not exist on desktop Chrome, Firefox, Safari or iOS.
-        </p>
+      <article className="space-y-6">
+        <h1 className={pageTitle}>NFC lab</h1>
+        <div className={`${panel} space-y-3 bg-warning-container`}>
+          <h2 className="text-xl font-medium">Web NFC is not available</h2>
+          <p className="max-w-3xl">
+            This browser does not expose <code className="font-mono">NDEFReader</code>, so the lab
+            cannot run. Web NFC needs Chrome for Android 89 or later, on a phone with NFC switched
+            on, over HTTPS or localhost. It does not exist on desktop Chrome, Firefox, Safari or
+            iOS.
+          </p>
+        </div>
       </article>
     );
   }
 
+  const active = phase !== 'idle';
+
   return (
-    <article>
-      <h1>NFC lab</h1>
-      <p>
-        Reads a tag, writes a {LAB_PAYLOAD_BYTES}-byte JSON text record to that same tag, then
-        reads it back and compares it byte for byte.
-      </p>
-      <p>
-        {LAB_PAYLOAD_BYTES} bytes needs NTAG215 (504 B) or larger. An NTAG213 holds 144 B and the
-        write will fail on it.
-      </p>
+    <article className="space-y-6">
+      <div className="space-y-3">
+        <h1 className={pageTitle}>NFC lab</h1>
+        <p className="max-w-3xl text-on-surface-variant">
+          Reads a tag, writes a {LAB_PAYLOAD_BYTES}-byte JSON text record to that same tag, then
+          reads it back and compares it byte for byte.
+        </p>
+        <p className="max-w-3xl text-sm text-on-surface-variant">
+          {LAB_PAYLOAD_BYTES} bytes needs NTAG215 (504 B) or larger. An NTAG213 holds 144 B and the
+          write will fail on it.
+        </p>
+      </div>
 
-      <p>
-        <button type="button" onClick={() => void start()} disabled={phase !== 'idle'}>
-          Start
-        </button>
-        <button type="button" onClick={stop} disabled={phase === 'idle'}>
-          Stop
-        </button>
-      </p>
+      <div className={`${card} flex flex-wrap items-center justify-between gap-4`}>
+        <div className="flex items-center gap-3">
+          <span
+            className={`size-3 rounded-full ${active ? 'animate-pulse bg-primary' : 'bg-outline'}`}
+            aria-hidden="true"
+          />
+          <div>
+            <h2 className="text-sm font-medium text-on-surface-variant">Status</h2>
+            <p aria-live="polite" className="text-lg">
+              {PHASE_TEXT[phase]}
+            </p>
+          </div>
+        </div>
+        <p className="flex gap-3">
+          <button
+            type="button"
+            onClick={() => void start()}
+            disabled={phase !== 'idle'}
+            className={filledButton}
+          >
+            Start
+          </button>
+          <button
+            type="button"
+            onClick={stop}
+            disabled={phase === 'idle'}
+            className={outlinedButton}
+          >
+            Stop
+          </button>
+        </p>
+      </div>
 
-      <h2>Status</h2>
-      <p aria-live="polite">{PHASE_TEXT[phase]}</p>
+      <div className="grid gap-4 md:grid-cols-2">
+        <section className={card}>
+          <h2 className="text-lg font-medium">Round trips</h2>
+          <ul className="mt-4 grid grid-cols-2 gap-3">
+            <li className="rounded-2xl bg-success-container p-4 text-success">
+              <span className="block text-sm font-medium">Passed: </span>
+              <span className="text-4xl font-medium">{passed}</span>
+            </li>
+            <li className="rounded-2xl bg-error-container p-4 text-error">
+              <span className="block text-sm font-medium">Failed: </span>
+              <span className="text-4xl font-medium">{failed}</span>
+            </li>
+          </ul>
+        </section>
 
-      <h2>Round trips</h2>
-      <ul>
-        <li>Passed: {passed}</li>
-        <li>Failed: {failed}</li>
-      </ul>
+        <section className={card}>
+          <h2 className="text-lg font-medium">Last tag</h2>
+          {tag === null ? (
+            <p className="mt-4 text-on-surface-variant">No tag read yet.</p>
+          ) : (
+            <ul className="mt-4 space-y-2">
+              <li>
+                Serial number:{' '}
+                <span className="font-mono font-medium">
+                  {tag.serialNumber || '(none reported)'}
+                </span>
+              </li>
+              <li>
+                Bytes on tag when read: <span className="font-medium">{tag.byteSize}</span>
+              </li>
+            </ul>
+          )}
+        </section>
+      </div>
 
-      <h2>Last tag</h2>
-      {tag === null ? (
-        <p>No tag read yet.</p>
-      ) : (
-        <ul>
-          <li>Serial number: {tag.serialNumber || '(none reported)'}</li>
-          <li>Bytes on tag when read: {tag.byteSize}</li>
-        </ul>
-      )}
-
-      <h2>Steps</h2>
-      {entries.length === 0 ? (
-        <p>Nothing logged yet.</p>
-      ) : (
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Step</th>
-              <th scope="col">Time</th>
-              <th scope="col">Result</th>
-              <th scope="col">Detail</th>
-            </tr>
-          </thead>
-          <tbody>
-            {entries.map((entry) => (
-              <tr key={entry.key}>
-                <td>{entry.label}</td>
-                <td>{entry.ms === null ? '' : `${Math.round(entry.ms)} ms`}</td>
-                <td>{entry.status === 'info' ? '' : entry.status}</td>
-                <td>{entry.detail}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <section className={card}>
+        <h2 className="text-lg font-medium">Steps</h2>
+        {entries.length === 0 ? (
+          <p className="mt-4 text-on-surface-variant">Nothing logged yet.</p>
+        ) : (
+          <div className="mt-4 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="border-b border-outline-variant text-on-surface-variant">
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    Step
+                  </th>
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    Time
+                  </th>
+                  <th scope="col" className="py-2 pr-4 font-medium">
+                    Result
+                  </th>
+                  <th scope="col" className="py-2 font-medium">
+                    Detail
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {entries.map((entry) => (
+                  <tr key={entry.key} className="border-b border-outline-variant/50 align-top">
+                    <td className="py-2.5 pr-4 font-medium whitespace-nowrap">{entry.label}</td>
+                    <td className="py-2.5 pr-4 whitespace-nowrap tabular-nums">
+                      {entry.ms === null ? '' : `${Math.round(entry.ms)} ms`}
+                    </td>
+                    <td className="py-2.5 pr-4">
+                      {entry.status === 'info' ? (
+                        ''
+                      ) : (
+                        <span className={RESULT_STYLE[entry.status]}>{entry.status}</span>
+                      )}
+                    </td>
+                    <td className="py-2.5 text-on-surface-variant">{entry.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
     </article>
   );
 }

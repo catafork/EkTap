@@ -1,3 +1,5 @@
+import { Placeholder } from './Placeholder';
+
 export function Admin() {
-  return <h1>Admin</h1>;
+  return <Placeholder title="Admin" purpose="Operators, cards, devices and fare tables." />;
 }
