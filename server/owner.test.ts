@@ -10,7 +10,7 @@ import type {
   Page,
 } from '../shared/api.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
-import { devices, drivers, operators, trips, vehicles } from './db/schema.js';
+import { devices, drivers, operators, payouts, splitRules, trips, vehicles } from './db/schema.js';
 import { as, pair, startTestApi, sync, tapAt } from './testApi.js';
 import type { TestApi } from './testApi.js';
 
@@ -37,17 +37,20 @@ describe('one owner and another owner’s things', () => {
     const { call, db } = started;
     const rowsOf = async (operatorId: string, code: string, vehicleId: string) => {
       const phone = await pair(call, vehicleId, code);
-      const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+      const hoursAgo = (hours: number) => new Date(Date.now() - hours * 60 * 60_000);
       await sync(call, phone.token, [
-        tapAt(minutesAgo(30), 'ON', DEMO_CARDS[0].tagSerial, 0),
-        tapAt(minutesAgo(10), 'OFF', DEMO_CARDS[0].tagSerial, 4),
+        tapAt(hoursAgo(25), 'ON', DEMO_CARDS[0].tagSerial, 0),
+        tapAt(hoursAgo(24), 'OFF', DEMO_CARDS[0].tagSerial, 4),
       ]);
+      await db.update(vehicles).set({ dailyLeasePaisa: 5000 });
+      await as(call, 'admin')('POST', '/daily-job');
       return {
         operatorId,
         vehicleId,
         driverId: (await db.select().from(drivers)).find((row) => row.code === code)!.id,
         phoneId: phone.deviceId,
         tripId: (await db.select().from(trips)).find((row) => row.operatorId === operatorId)!.id,
+        payoutId: (await db.select().from(payouts)).find((row) => row.operatorId === operatorId)!.id,
       };
     };
     return {
@@ -70,6 +73,9 @@ describe('one owner and another owner’s things', () => {
     'GET /trips': null,
     'GET /summary': null,
     'GET /briefing': null,
+    'GET /payouts': null,
+    'GET /split-rules': null,
+    'GET /lease-comparison': null,
     // Shared by all owners, so there is nothing to hide. Checked to name no operator.
     'GET /routes': null,
     'POST /vehicles': (them) => ({
@@ -85,6 +91,25 @@ describe('one owner and another owner’s things', () => {
     'POST /vehicles/:id/retire': (them) => ({
       path: `/vehicles/${them.vehicleId}/retire`,
       error: 'UNKNOWN_VEHICLE',
+    }),
+    'PUT /vehicles/:id/lease': (them) => ({
+      path: `/vehicles/${them.vehicleId}/lease`,
+      body: { dailyLeasePaisa: 1 },
+      error: 'UNKNOWN_VEHICLE',
+    }),
+    'POST /split-rules': (them) => ({
+      path: '/split-rules',
+      body: { operatorId: them.operatorId, ownerPercent: 1, driverPercent: 99 },
+      error: 'UNKNOWN_OPERATOR',
+    }),
+    'GET /payouts/:id': (them) => ({ path: `/payouts/${them.payoutId}`, error: 'UNKNOWN_PAYOUT' }),
+    'GET /payouts/:id/trips': (them) => ({
+      path: `/payouts/${them.payoutId}/trips`,
+      error: 'UNKNOWN_PAYOUT',
+    }),
+    'GET /payouts/:id/csv': (them) => ({
+      path: `/payouts/${them.payoutId}/csv`,
+      error: 'UNKNOWN_PAYOUT',
     }),
     'POST /drivers': (them) => ({
       path: '/drivers',
@@ -125,6 +150,8 @@ describe('one owner and another owner’s things', () => {
       await db.select().from(vehicles).orderBy(asc(vehicles.id)),
       await db.select().from(drivers).orderBy(asc(drivers.id)),
       await db.select().from(devices).orderBy(asc(devices.id)),
+      await db.select().from(splitRules).orderBy(asc(splitRules.id)),
+      await db.select().from(payouts).orderBy(asc(payouts.id)),
     ];
     const before = await everything();
 
@@ -148,6 +175,7 @@ describe('one owner and another owner’s things', () => {
         driverId: 'x',
         phoneId: 'x',
         tripId: 'x',
+        payoutId: 'x',
       });
       expect(await request(method, nothing.path, nothing.body), route).toEqual(theirs);
     }
@@ -200,6 +228,7 @@ describe('vehicles', () => {
         routeId: ROUTE,
         routeName: 'Demo route 1',
         status: 'ACTIVE',
+        dailyLeasePaisa: null,
       },
     });
     const path = `/vehicles/${added.body.id}`;

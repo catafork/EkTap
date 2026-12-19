@@ -118,8 +118,7 @@ The Android app in `android/` is the only reader. Its API is
   gets `reader_events.clock_wrong`.
 - `POST /api/admin/close-forgotten-trips` closes trips open for over 12 hours at
   the top fare for the passenger's tier. If the real tap-off syncs later, that
-  charge is reversed and the right one is posted. Nothing calls it on a schedule
-  yet.
+  charge is reversed and the right one is posted. The daily job does it too.
 
 ## Login
 

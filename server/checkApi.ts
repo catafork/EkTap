@@ -16,12 +16,16 @@ import type {
   BusesResponse,
   ClaimCodeResponse,
   ClearingResponse,
+  DailyJobResponse,
+  LeaseComparisonResponse,
   OwnerDriver,
   OwnerPhone,
   OwnerSummary,
   OwnerVehicle,
   Page,
   PairDeviceResponse,
+  Payout,
+  PayoutLine,
   RouteDetail,
   StartTopUpResponse,
   SyncEventsResponse,
@@ -40,9 +44,11 @@ import { anomalies, devices, fareTables, ledgerEntries, readerEvents } from './d
 import { DEMO_USERS } from './db/testDb.js';
 import { encode, startFakeEsewa } from './fakeEsewa.js';
 import { driverPayablePaisa, postTransaction } from './ledger.js';
+import { runPayouts, simulatedTransfer } from './payouts.js';
 import {
   as,
   balance,
+  CRON_SECRET,
   driverIdOf,
   earned,
   pair,
@@ -57,7 +63,14 @@ const BUS_OPERATOR = 'KOSHI-FLEET';
 const [REGULAR, STUDENT] = DEMO_CARDS;
 
 const esewa = await startFakeEsewa();
-const { db, call, close } = await startTestApi({ ESEWA: esewa.provider });
+/** While true, the pretend bank breaks down when it is asked to pay a driver. */
+let bankBreaksForDrivers = false;
+const { db, call, close } = await startTestApi({ ESEWA: esewa.provider }, async (transfer) => {
+  if (bankBreaksForDrivers && transfer.payeeName.startsWith('Demo driver')) {
+    throw new Error('the bank stopped answering (on purpose)');
+  }
+  return simulatedTransfer(transfer);
+});
 let failures = 0;
 
 function check(what: string, actual: unknown, expected: unknown): void {
@@ -531,6 +544,111 @@ await story('A passenger links a card and tops it up with eSewa', async () => {
   check('Another passenger cannot reach the card', tries.map((t) => t.status), [404, 404, 404, 404]);
   await wallet('POST', `/cards/${uid}/report-lost`);
   check('Reporting it lost blocks it', (await myCard()).status, 'BLOCKED');
+});
+
+await story('Owners and drivers are paid for the day', async () => {
+  await pairBoth();
+  const admin = as(call, 'admin');
+  const owner = as(call, 'koshiOwner');
+  const uid = REGULAR.tagSerial;
+  const today = nepalDay(new Date());
+  const day = addDays(today, -1);
+  const driverId = await driverIdOf(db, DEMO_PAIRING_CODE);
+  const owed = () => driverPayablePaisa(db, driverId);
+  const payoutsOf = async (id: string, of: string) =>
+    (await owner<Page<Payout>>('GET', '/payouts?limit=100')).body.items.filter(
+      (payout) => payout.payee.id === id && payout.day === of && payout.status !== 'FAILED',
+    );
+  // Settle everything the other stories left first, up to two days ago.
+  await runPayouts(db, simulatedTransfer, addDays(today, -2));
+
+  const trip = { tripClientId: 'payday' };
+  await sync(call, bus.token, [
+    tapAt(yesterday(21), 'ON', uid, 0, trip),
+    tapAt(yesterday(22), 'OFF', uid, 18, trip),
+  ]);
+  const before = await owed();
+  check('The driver is owed money', before > 0, true);
+
+  bankBreaksForDrivers = true;
+  console.log('  (the next errors are on purpose)');
+  const first = (await admin<DailyJobResponse>('POST', '/daily-job')).body;
+  check('When the bank breaks halfway, the rest is still paid', (first.payouts?.sent ?? 0) > 0, true);
+  const [waiting] = await payoutsOf(driverId, day);
+  check("The driver's payout is waiting", waiting.status, 'PENDING');
+  bankBreaksForDrivers = false;
+
+  const cron = () => call('/cron/daily', { token: CRON_SECRET });
+  const answers = await Promise.all([cron(), cron(), cron()]);
+  check('Three more runs at once all go well', answers.map((res) => res.status), [200, 200, 200]);
+  const paid = await payoutsOf(driverId, day);
+  check('The driver has one payout for the day, and it is sent', paid.map((p) => p.status), ['SENT']);
+  // Two of the stories above left the driver money dated today, which is not over yet.
+  const ofToday = await owed();
+  check('Only what is from today is still owed: Rs 5.40 and Rs 10', rupees(ofToday), 15.4);
+  check('The payout is all the rest', paid[0].amountPaisa, before - ofToday);
+  check('And it says that no real money moved', paid[0].simulated, true);
+
+  const statement = (
+    await owner<Page<PayoutLine>>('GET', `/payouts/${paid[0].id}/trips?limit=100`)
+  ).body.items;
+  check(
+    'The trips in the statement add up to it',
+    statement.reduce((sum, line) => sum + line.sharePaisa, 0),
+    paid[0].amountPaisa,
+  );
+  const csv = await (await call(`/owner/payouts/${paid[0].id}/csv`, { token: 'koshiOwner' })).text();
+  check('So does the CSV', csv.trim().split('\r\n').length, statement.length + 2);
+
+  const late = { tripClientId: 'late' };
+  await sync(call, bus.token, [
+    tapAt(yesterday(5), 'ON', uid, 0, late),
+    tapAt(yesterday(6), 'OFF', uid, 4, late),
+  ]);
+  await admin('POST', '/daily-job');
+  check('A ride that syncs late waits for the next payout', rupees((await owed()) - ofToday), 7.2);
+  await admin('POST', `/payouts/${paid[0].id}/fail`, { reason: 'Bounced' });
+  check('A payout that bounces is owed again', rupees((await owed()) - before), 7.2);
+  check('Without the secret the scheduler is refused', (await call('/cron/daily')).status, 401);
+});
+
+await story('An owner changes the split, and compares EkTap with a lease', async () => {
+  await pairBoth();
+  const owner = as(call, 'koshiOwner');
+  const uid = REGULAR.tagSerial;
+  const vehicle = { operatorId: BUS_OPERATOR, vehicleId: 'DEMO-BUS-1' };
+  const rule = { ...vehicle, ownerPercent: 60, driverPercent: 40, dailyFuelPaisa: 2000 };
+  const bad = await owner('POST', '/split-rules', { ...rule, driverPercent: 50 });
+  check('A split that is not 100 in all is refused', bad.status, 400);
+  check('A new one is saved', (await owner('POST', '/split-rules', rule)).status, 201);
+
+  const old = { tripClientId: 'old-split' };
+  await sync(call, bus.token, [
+    tapAt(yesterday(19), 'ON', uid, 0, old),
+    tapAt(yesterday(20), 'OFF', uid, 18, old),
+  ]);
+  // Rs 60 each, as the fares went up yesterday at noon in the story above.
+  check("Yesterday's ride still gets 70/30", (await earnedNow()).bus, { owner: 42, driver: 18 });
+  const fresh = { tripClientId: 'new-split' };
+  await sync(call, bus.token, [
+    tapAt(new Date(Date.now() + 1000), 'ON', uid, 0, fresh),
+    tapAt(new Date(Date.now() + 2000), 'OFF', uid, 18, fresh),
+  ]);
+  check('A ride from now on pays Rs 20 of fuel first, then 60/40', (await earnedNow()).bus, {
+    owner: 42 + 44,
+    driver: 18 + 16,
+  });
+
+  await owner('PUT', '/vehicles/DEMO-BUS-1/lease', { dailyLeasePaisa: 10_000 });
+  const { periods } = (await owner<LeaseComparisonResponse>('GET', '/lease-comparison')).body;
+  check('The comparison covers 7 and 30 days', periods.map((period) => period.days), [7, 30]);
+  const [week] = periods;
+  check('It says how many days have data', week.vehicles[0].daysWithData, 1);
+  check(
+    'Owner and driver share the same total either way',
+    week.totals.lease.ownerPaisa + week.totals.lease.driverPaisa,
+    week.totals.ektap.ownerPaisa + week.totals.ektap.driverPaisa,
+  );
 });
 
 await close();

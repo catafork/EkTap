@@ -38,6 +38,7 @@ import {
   TIER_DISCOUNT_PERCENT,
 } from '../shared/fares.js';
 import type { FareTable } from '../shared/fares.js';
+import { splitFare } from '../shared/split.js';
 import { saveUnknownCard, selectCards } from './cards.js';
 import {
   CARD_SYNC_OVERLAP_MS,
@@ -60,7 +61,6 @@ import {
   readerEvents,
   routes,
   routeStops,
-  splitRules,
   trips,
   vehicles,
 } from './db/schema.js';
@@ -71,6 +71,7 @@ import { badRequest } from './input.js';
 import type { Unchecked } from './input.js';
 import { postTransaction, reverseTransaction } from './ledger.js';
 import { giveBackTry, takeTry } from './signInTries.js';
+import { fuelTakenToday, ruleAt } from './splitRules.js';
 
 /** The phone's fare table has no "above the top slab" field, so that fare becomes a last slab this far out. */
 const OPEN_ENDED_SLAB_KM = 1_000_000;
@@ -207,15 +208,19 @@ function readerAuth(db: Db, { lateUploads }: { lateUploads: boolean }): RequestH
   };
 }
 
-/** Post a fare: the card pays, the operator and driver saved on the trip share it by the split rule. */
-async function postFare(db: Db, trip: Trip, farePaisa: number, idempotencyKey: string) {
-  if (farePaisa === 0) return;
-  const [split] = await db
-    .select()
-    .from(splitRules)
-    .where(eq(splitRules.operatorId, trip.operatorId));
-  const driverPaisa = split === undefined ? 0 : Math.floor((farePaisa * split.driverPercent) / 100);
-  const ownerPaisa = farePaisa - driverPaisa;
+/**
+ * Post a fare: the card pays, and the operator and driver saved on the trip share
+ * it by the split saved on the trip. Returns what went to the day's fuel.
+ */
+async function postFare(
+  db: Db,
+  trip: Trip,
+  farePaisa: number,
+  idempotencyKey: string,
+): Promise<number> {
+  if (farePaisa === 0) return 0;
+  const fuelTaken = trip.dailyFuelPaisa === 0 ? 0 : await fuelTakenToday(db, trip);
+  const { fuelPaisa, ownerPaisa, driverPaisa } = splitFare(farePaisa, trip, fuelTaken);
   await postTransaction(db, {
     kind: 'FARE',
     idempotencyKey,
@@ -225,6 +230,7 @@ async function postFare(db: Db, trip: Trip, farePaisa: number, idempotencyKey: s
       ...(driverPaisa > 0 ? [{ account: 'DRIVER_PAYABLE' as const, driverId: trip.driverId, amountPaisa: driverPaisa }] : []),
     ],
   });
+  return fuelPaisa;
 }
 
 /** The fares in force when the trip began, or now when the trip's date is not one we have fares for. */
@@ -261,7 +267,7 @@ async function settleTrip(
       .where(eq(ledgerTransactions.idempotencyKey, fareKey));
     await reverseTransaction(db, charged.id);
   }
-  await postFare(db, trip, outcome.farePaisa, correcting ? `${fareKey}:corrected` : fareKey);
+  const fuelPaisa = await postFare(db, trip, outcome.farePaisa, correcting ? `${fareKey}:corrected` : fareKey);
 
   // Held until this is committed, so trips become visible in the order of their
   // numbers. Without it a page asking for what came after 7 could be shown 9
@@ -272,6 +278,7 @@ async function settleTrip(
     .set({
       ...outcome,
       discountPaisa: outcome.fullFarePaisa - outcome.farePaisa,
+      fuelPaisa,
       settledAt: sql`clock_timestamp()`,
       settleNumber: sql`nextval('trip_settle_number')`,
     })
@@ -437,6 +444,7 @@ export async function applyEvent(
       staleClosed = 1;
     }
     const tripId = newId();
+    const split = await ruleAt(db, device.operatorId, device.vehicleId, at);
     await db.insert(trips).values({
       id: tripId,
       cardId: card.id,
@@ -449,6 +457,7 @@ export async function applyEvent(
       tier: tierAt(card, at),
       groupSize: 1,
       startedAt: at,
+      ...split,
     });
     await db.insert(readerEvents).values({ ...stored, status: 'ACCEPTED', cardId: card.id, tripId });
     return { result: { clientId: e.clientId, status: 'accepted' }, staleClosed };

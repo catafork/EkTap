@@ -1,9 +1,10 @@
-import { sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { metresAlongRoute } from '../../shared/distance.js';
 import { FARE_TABLES, KATHMANDU_VALLEY_DIESEL_PETROL } from '../../shared/fares.js';
 import { rupeesToPaisa } from '../../shared/money.js';
 import { DEFAULT_OWNER_PERCENT } from '../config.js';
 import { postTransaction } from '../ledger.js';
+import { FROM_THE_START, setOwnerPercent } from '../splitRules.js';
 import type { Db } from './client.js';
 import {
   cards,
@@ -117,16 +118,10 @@ export async function insertDemoData(db: Db, users: DemoUserIds): Promise<void> 
       ])
       .onConflictDoNothing();
 
-    await tx
-      .insert(splitRules)
-      .values(
-        [TEMPO_OPERATOR, KOSHI_OPERATOR].map((operatorId) => ({
-          operatorId,
-          ownerPercent: DEFAULT_OWNER_PERCENT,
-          driverPercent: 100 - DEFAULT_OWNER_PERCENT,
-        })),
-      )
-      .onConflictDoNothing();
+    for (const operatorId of [TEMPO_OPERATOR, KOSHI_OPERATOR]) {
+      if ((await tx.$count(splitRules, eq(splitRules.operatorId, operatorId))) > 0) continue;
+      await setOwnerPercent(tx, operatorId, DEFAULT_OWNER_PERCENT, FROM_THE_START);
+    }
 
     await tx
       .insert(fareTables)

@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { createTestDb, DEMO_USERS } from './db/testDb.js';
+import { simulatedTransfer } from './payouts.js';
 
 const NEW_USER = '00000000-0000-4000-8000-000000000099';
 
@@ -19,7 +20,7 @@ let server: Server;
 beforeAll(async () => {
   const app = createApp(await createTestDb(), async (token) =>
     token in TOKENS ? { id: TOKENS[token], email: null } : null,
-    {},
+    { payments: {}, sendTransfer: simulatedTransfer, cronSecret: undefined },
   );
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => resolve());

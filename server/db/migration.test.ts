@@ -9,6 +9,7 @@ import { migrate } from 'drizzle-orm/pglite/migrator';
 import { expect, it } from 'vitest';
 import { MIGRATIONS_FOLDER } from '../config.js';
 import { driverPayablePaisa } from '../ledger.js';
+import { FROM_THE_START } from '../splitRules.js';
 import { unbalancedTransactions } from '../testApi.js';
 import { FARE_TABLES } from '../../shared/fares.js';
 import { loadFareTables } from '../fareTables.js';
@@ -19,6 +20,7 @@ import {
   ledgerEntries,
   ledgerTransactions,
   operators,
+  splitRules,
   trips,
   vehicles,
 } from './schema.js';
@@ -30,6 +32,7 @@ const OLD_ROWS = `
   insert into operators (id, name, owner_id, pairing_code) values
     ('FLEET', 'Fleet', '00000000-0000-4000-8000-000000000001', 'DEMO01'),
     ('TEMPO', 'Tempo', '00000000-0000-4000-8000-000000000001', 'DEMO02');
+  insert into split_rules values ('FLEET', 80, 20);
   insert into routes values ('R1', 'Route 1', 'KATHMANDU_VALLEY');
   insert into vehicles (id, operator_id, route_id, kind) values
     ('BUS-1', 'FLEET', 'R1', 'BUS'), ('TEMPO-1', 'TEMPO', 'R1', 'TEMPO');
@@ -89,6 +92,12 @@ it('gives every old phone, trip and wage a driver', async () => {
   expect(rides.map((trip) => trip.driverId)).toEqual([ram.id, ram.id, ram.id]);
   // T1 is open. T3 was free and ended long before T2 was charged.
   expect(rides.map((trip) => trip.settleNumber)).toEqual([null, 2, 1]);
+  expect(rides.map((trip) => [trip.ownerPercent, trip.dailyFuelPaisa])).toEqual([
+    [80, 0],
+    [80, 0],
+    [80, 0],
+  ]);
+  expect((await db.select().from(splitRules))[0].startsAt).toEqual(FROM_THE_START);
   const charges = await db.select().from(ledgerTransactions).orderBy(ledgerTransactions.id);
   expect(charges.map((charge) => charge.tripId)).toEqual(['T2', 'b']);
   const next = await db.execute(sql`select nextval('trip_settle_number')::int as number`);

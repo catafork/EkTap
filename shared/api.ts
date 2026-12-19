@@ -54,6 +54,9 @@ export type ErrorCode =
   // Top-ups
   | 'UNKNOWN_TOP_UP'
   | 'TOP_UP_NOT_HELD'
+  // Payouts
+  | 'UNKNOWN_PAYOUT'
+  | 'PAYOUT_FAILED'
   | 'BAD_SIGNATURE'
   | 'PROVIDER_NOT_AVAILABLE'
   | 'PROVIDER_UNREACHABLE'
@@ -186,13 +189,76 @@ export type TripRecord = {
   /** The money is null while the trip is open. farePaisa is 0 for a cancelled trip. */
   fullFarePaisa: number | null;
   discountPaisa: number | null;
+  /** The split in force when the trip began. The driver's part is the rest of 100. */
+  ownerPercent: number;
+  /** How much of the fare went to the day's fuel, before the split. Part of ownerPaisa. */
+  fuelPaisa: number;
   /** These three are from the ledger, with anything reversed taken off. */
   farePaisa: number | null;
   ownerPaisa: number | null;
   driverPaisa: number | null;
 };
 
+// ---- Payouts, for admins and owners ----
+
+/** GET .../payouts, in pages, and one of them */
+export type Payout = {
+  id: string;
+  /** The last Nepal day it covers. Rides of earlier days that were not paid yet are in it too. */
+  day: string;
+  payee: { type: 'OWNER' | 'DRIVER'; id: string; name: string };
+  operator: { id: string; name: string };
+  amountPaisa: number;
+  /** FAILED: the money is owed again, and goes into the next payout. */
+  status: 'PENDING' | 'SENT' | 'FAILED';
+  /** Always true for now: no real money is sent. Say so wherever payouts are shown. */
+  simulated: true;
+  transferReference: string | null;
+  failureReason: string | null;
+  createdAt: string;
+  sentAt: string | null;
+};
+
+/** GET .../payouts/:id/trips, in pages. The sharePaisa of them all add up to the payout. */
+export type PayoutLine = {
+  /** Null for a ledger entry that belongs to no trip. */
+  tripId: string | null;
+  startedAt: string;
+  plate: string | null;
+  routeName: string | null;
+  distanceMetres: number | null;
+  farePaisa: number | null;
+  /** What this payout pays for the trip. Negative when an earlier payout paid too much for it. */
+  sharePaisa: number;
+};
+
+export type RunPayoutsResponse = {
+  day: string;
+  simulated: true;
+  /** Made by this run. */
+  created: number;
+  /** These three count all payouts of the day, from any run. */
+  sent: number;
+  failed: number;
+  pending: number;
+  /** Payees something went wrong for. They are tried again by the next run. */
+  errors: number;
+};
+
 // ---- Admin ----
+
+/** POST /api/admin/payouts/:id/fail */
+export type MarkPayoutFailedRequest = { reason: string };
+
+/** POST /api/admin/daily-job, and GET /api/cron/daily for the scheduler */
+export type DailyJobResponse = {
+  /** Each is null when that step failed. */
+  closedTrips: number | null;
+  topUps: CheckPendingResponse | null;
+  payouts: RunPayoutsResponse | null;
+  /** The names of the steps that failed. Empty when all went well. */
+  failedSteps: string[];
+};
 
 /** GET /api/admin/clearing?after=&limit= */
 export type ClearingResponse = {
@@ -511,7 +577,69 @@ export type OwnerVehicle = {
   routeId: string;
   routeName: string;
   status: 'ACTIVE' | 'RETIRED';
+  /** What the owner charges a driver a day now, without EkTap. Null when not given. */
+  dailyLeasePaisa: number | null;
 };
+
+/** PUT /api/owner/vehicles/:id/lease. Null takes it away. */
+export type SetLeaseRequest = { dailyLeasePaisa: number | null };
+
+/** GET /api/owner/split-rules, in pages. None is ever changed or deleted. */
+export type SplitRuleVersion = {
+  id: string;
+  operatorId: string;
+  /** Null for the operator's default. */
+  vehicle: { id: string; plate: string } | null;
+  /** Both null: from startsAt this vehicle follows the operator's default again. */
+  ownerPercent: number | null;
+  driverPercent: number | null;
+  /** Taken from the vehicle's first fares of each Nepal day, for the owner, before the split. */
+  dailyFuelPaisa: number;
+  startsAt: string;
+};
+
+/** POST /api/owner/split-rules */
+export type AddSplitRuleRequest = {
+  operatorId: string;
+  /** Leave out for the operator's default. */
+  vehicleId?: string | null;
+  /** Whole numbers that add up to 100. */
+  ownerPercent?: number;
+  driverPercent?: number;
+  /** 0 when left out. */
+  dailyFuelPaisa?: number;
+  /** Now when left out. Never in the past. */
+  startsAt?: string;
+  /** Instead of percentages: go back to the operator's default for this vehicle. */
+  useOperatorDefault?: boolean;
+};
+
+type Shares = { ownerPaisa: number; driverPaisa: number };
+
+/** One period of GET /api/owner/lease-comparison */
+export type LeaseComparison = {
+  days: number;
+  from: string;
+  to: string;
+  totals: { incomePaisa: number; fuelPaisa: number; lease: Shares; ektap: Shares };
+  vehicles: {
+    id: string;
+    plate: string;
+    dailyLeasePaisa: number;
+    /** Days in the period the vehicle took fares on. Everything here is about those only. */
+    daysWithData: number;
+    incomePaisa: number;
+    /** Taken off both sides: the driver buys it under a lease, the owner with EkTap. */
+    fuelPaisa: number;
+    /** What each would have had under the lease. The driver's can be negative. */
+    lease: Shares;
+    /** What each really had, after fuel. */
+    ektap: Shares;
+  }[];
+};
+
+/** GET /api/owner/lease-comparison. The last 7 and 30 whole days, for vehicles with a lease. */
+export type LeaseComparisonResponse = { periods: LeaseComparison[] };
 
 /** POST /api/owner/vehicles */
 export type AddVehicleRequest = {

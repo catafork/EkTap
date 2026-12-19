@@ -12,9 +12,11 @@ import { Router } from 'express';
 import type { Response } from 'express';
 import type {
   AddDriverRequest,
+  AddSplitRuleRequest,
   AddVehicleRequest,
   BriefingResponse,
   EditVehicleRequest,
+  LeaseComparisonResponse,
   OwnerDriver,
   OwnerOperator,
   OwnerPhone,
@@ -22,14 +24,19 @@ import type {
   OwnerSummary,
   OwnerVehicle,
   Page,
+  Payout,
+  PayoutLine,
+  SetLeaseRequest,
+  SplitRuleVersion,
   TripRecord,
 } from '../shared/api.js';
-import { NAME_MAX_LENGTH, PLATE_MAX_LENGTH } from './config.js';
+import { DAILY_LEASE_MAX_PAISA, NAME_MAX_LENGTH, PLATE_MAX_LENGTH } from './config.js';
 import type { Db } from './db/client.js';
 import {
   devices,
   drivers,
   operators,
+  payouts,
   routes,
   splitRules,
   trips,
@@ -38,10 +45,18 @@ import {
 } from './db/schema.js';
 import { ApiProblem, causeOf } from './errors.js';
 import { hasId, newCode, newShortId } from './ids.js';
-import { badRequest, readDays, requireOneOf, requireText } from './input.js';
+import { badRequest, readDays, requireOneOf, requireText, requireWholeNumber } from './input.js';
 import type { Unchecked } from './input.js';
 import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
-import { getBriefing, getSummary, selectTrips, tripRecord } from './reports.js';
+import {
+  getPayout,
+  listPayoutLines,
+  listPayouts,
+  payoutCsv,
+  payoutFileName,
+} from './payouts.js';
+import { compareLeases, getBriefing, getSummary, selectTrips, tripRecord } from './reports.js';
+import { addSplitRule, currentOwnerPercent, listSplitRules } from './splitRules.js';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -89,10 +104,9 @@ export function ownerRouter(db: Db): Router {
         id: operators.id,
         name: operators.name,
         status: operators.status,
-        ownerPercent: sql<number>`coalesce(${splitRules.ownerPercent}, 100)`,
+        ownerPercent: currentOwnerPercent(sql`${operators.id}`),
       })
       .from(operators)
-      .leftJoin(splitRules, eq(splitRules.operatorId, operators.id))
       .where(and(mine(res, operators.id), afterId(operators.id, after)))
       .orderBy(idOrder(operators.id))
       .limit(limit + 1);
@@ -123,6 +137,7 @@ export function ownerRouter(db: Db): Router {
         routeId: vehicles.routeId,
         routeName: routes.name,
         status: vehicles.status,
+        dailyLeasePaisa: vehicles.dailyLeasePaisa,
       })
       .from(vehicles)
       .innerJoin(routes, eq(routes.id, vehicles.routeId))
@@ -185,6 +200,37 @@ export function ownerRouter(db: Db): Router {
     const { id } = await getVehicle(res, req.params.id);
     await db.update(vehicles).set({ status: 'RETIRED' }).where(eq(vehicles.id, id));
     res.json(await getVehicle(res, id));
+  });
+
+  router.put('/vehicles/:id/lease', async (req, res: Response<OwnerVehicle>) => {
+    const input = (req.body ?? {}) as Unchecked<SetLeaseRequest>;
+    const dailyLeasePaisa =
+      input.dailyLeasePaisa === null
+        ? null
+        : requireWholeNumber(input.dailyLeasePaisa, 'dailyLeasePaisa', 1, DAILY_LEASE_MAX_PAISA);
+    const { id } = await getVehicle(res, req.params.id);
+    await db.update(vehicles).set({ dailyLeasePaisa }).where(eq(vehicles.id, id));
+    res.json(await getVehicle(res, id));
+  });
+
+  // ---- Split rules ----
+
+  router.get('/split-rules', async (req, res: Response<Page<SplitRuleVersion>>) => {
+    res.json(await listSplitRules(db, mine(res, splitRules.operatorId), req.query));
+  });
+
+  router.post('/split-rules', async (req, res: Response<SplitRuleVersion>) => {
+    const input = (req.body ?? {}) as Unchecked<AddSplitRuleRequest>;
+    const operatorId = await requireOwnOperator(res, input.operatorId);
+    const vehicleId = input.vehicleId ?? null;
+    if (vehicleId !== null) {
+      const vehicle = await getVehicle(res, String(vehicleId));
+      if (vehicle.operatorId !== operatorId) {
+        throw badRequest('That vehicle belongs to another of your operators.');
+      }
+    }
+    const added = await addSplitRule(db, operatorId, vehicleId === null ? null : String(vehicleId), input);
+    res.status(201).json(added);
   });
 
   // ---- Drivers ----
@@ -295,6 +341,33 @@ export function ownerRouter(db: Db): Router {
   router.get('/briefing', async (req, res: Response<BriefingResponse>) => {
     const { date } = req.query;
     res.json(await getBriefing(db, (id) => mine(res, id), readDays({ from: date, to: date })));
+  });
+
+  router.get('/lease-comparison', async (_req, res: Response<LeaseComparisonResponse>) => {
+    res.json(await compareLeases(db, (id) => mine(res, id)));
+  });
+
+  // ---- Payouts, of the operators and of their drivers ----
+
+  const myPayout = (res: Response, id: string) =>
+    getPayout(db, and(hasId(payouts.id, id), mine(res, payouts.operatorId)));
+
+  router.get('/payouts', async (req, res: Response<Page<Payout>>) => {
+    res.json(await listPayouts(db, mine(res, payouts.operatorId), req.query));
+  });
+
+  router.get('/payouts/:id', async (req, res: Response<Payout>) => {
+    res.json(await myPayout(res, req.params.id));
+  });
+
+  router.get('/payouts/:id/trips', async (req, res: Response<Page<PayoutLine>>) => {
+    const { id } = await myPayout(res, req.params.id);
+    res.json(await listPayoutLines(db, id, req.query));
+  });
+
+  router.get('/payouts/:id/csv', async (req, res) => {
+    const payout = await myPayout(res, req.params.id);
+    res.type('text/csv').attachment(payoutFileName(payout)).send(await payoutCsv(db, payout));
   });
 
   router.get('/trips', async (req, res: Response<Page<TripRecord>>) => {

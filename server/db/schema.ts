@@ -14,6 +14,7 @@ import {
   bigint,
   boolean,
   check,
+  date,
   doublePrecision,
   index,
   integer,
@@ -72,7 +73,7 @@ export const onlineProviders = ['ESEWA', 'MOCK'] as const;
 export const topupProviderEnum = pgEnum('topup_provider', ['CASH', ...onlineProviders]);
 export const topupStatusEnum = pgEnum('topup_status', ['PENDING', 'PAID', 'FAILED']);
 export const topupReviewEnum = pgEnum('topup_review', ['OVER_LIMIT', 'AMOUNT_DIFFERS', 'UNCLEAR']);
-export const payoutStatusEnum = pgEnum('payout_status', ['PENDING', 'PAID']);
+export const payoutStatusEnum = pgEnum('payout_status', ['PENDING', 'SENT', 'FAILED']);
 export const ledgerKindEnum = pgEnum('ledger_kind', ['TOP_UP', 'FARE', 'PAYOUT', 'REVERSAL']);
 export const ledgerAccountEnum = pgEnum('ledger_account', [
   'EXTERNAL_CASH',
@@ -178,6 +179,8 @@ export const vehicles = pgTable(
     kind: vehicleKindEnum('kind').notNull(),
     /** RETIRED: no new shift can start on it. Old trips still point to it. */
     status: vehicleStatusEnum('status').notNull().default('ACTIVE'),
+    /** The fixed daily lease (thekka) the owner charges a driver today, to compare EkTap with. */
+    dailyLeasePaisa: paisa('daily_lease_paisa'),
   },
   (table) => [
     // Per operator, so that nobody learns which plates other operators have.
@@ -317,6 +320,11 @@ export const trips = pgTable(
     fullFarePaisa: paisa('full_fare_paisa'),
     discountPaisa: paisa('discount_paisa'),
     farePaisa: paisa('fare_paisa'),
+    /** The split in force when the trip began. See shared/split.ts. */
+    ownerPercent: integer('owner_percent').notNull(),
+    dailyFuelPaisa: paisa('daily_fuel_paisa').notNull(),
+    /** How much of this fare went to the day's fuel. Part of the owner's share. */
+    fuelPaisa: paisa('fuel_paisa').notNull().default(0),
     /** When the server last charged the trip, which can be long after it ended. */
     settledAt: time('settled_at'),
     /** Goes up with each settlement, so a page can ask for what is new. A correction gets a new one. */
@@ -330,6 +338,7 @@ export const trips = pgTable(
     ),
     index('trips_card').on(table.cardId),
     index('trips_operator_started').on(table.operatorId, table.startedAt),
+    index('trips_vehicle_started').on(table.vehicleId, table.startedAt),
     uniqueIndex('trips_settle_number').on(table.settleNumber),
     uniqueIndex('trips_one_open_per_run')
       .on(table.cardId, table.deviceId, table.shiftTripId)
@@ -460,39 +469,97 @@ export const topups = pgTable(
   ],
 ).enableRLS();
 
-/** How an operator's fares are shared with the driver. */
+/**
+ * How fares are shared between owner and driver. Every version is kept and none
+ * is ever changed: a trip uses the one in force when it began. A vehicle's own
+ * rule goes before its operator's.
+ */
 export const splitRules = pgTable(
   'split_rules',
   {
+    id: uuid('id').primaryKey().defaultRandom(),
     operatorId: varchar('operator_id', { length: OPERATOR_MAX_LENGTH })
-      .primaryKey()
+      .notNull()
       .references(() => operators.id),
-    ownerPercent: integer('owner_percent').notNull(),
-    driverPercent: integer('driver_percent').notNull(),
+    /** Null for the operator's default. */
+    vehicleId: varchar('vehicle_id', { length: VEHICLE_MAX_LENGTH }).references(() => vehicles.id),
+    /** Both null: from here on this vehicle follows its operator's default again. */
+    ownerPercent: integer('owner_percent'),
+    driverPercent: integer('driver_percent'),
+    /** Taken from the vehicle's first fares of each day. */
+    dailyFuelPaisa: paisa('daily_fuel_paisa').notNull().default(0),
+    startsAt: time('starts_at').notNull(),
+    createdAt: time('created_at').notNull().defaultNow(),
   },
   (table) => [
     check(
       'split_rules_total',
       sql`${table.ownerPercent} >= 0 and ${table.driverPercent} >= 0 and ${table.ownerPercent} + ${table.driverPercent} = 100`,
     ),
+    check(
+      'split_rules_percent',
+      sql`num_nonnulls(${table.ownerPercent}, ${table.driverPercent}) = 2 or (${table.vehicleId} is not null and num_nonnulls(${table.ownerPercent}, ${table.driverPercent}) = 0)`,
+    ),
+    check('split_rules_fuel', sql`${table.dailyFuelPaisa} >= 0`),
+    index('split_rules_operator').on(table.operatorId, table.startsAt),
   ],
 ).enableRLS();
 
+/** One payment to an operator's owner or to a driver for a day in Nepal. Written only by server/payouts.ts. */
 export const payouts = pgTable(
   'payouts',
   {
     id: uuid('id').primaryKey().defaultRandom(),
+    /** The last day it covers. Rides of earlier days that had not been paid yet are in it too. */
+    day: date('day', { mode: 'string' }).notNull(),
     operatorId: varchar('operator_id', { length: OPERATOR_MAX_LENGTH })
       .notNull()
       .references(() => operators.id),
     /** Set when a driver is being paid, null for the owner. */
     driverId: uuid('driver_id').references(() => drivers.id),
     amountPaisa: paisa('amount_paisa').notNull(),
+    /** FAILED: the money went back to being owed. */
     status: payoutStatusEnum('status').notNull().default('PENDING'),
+    /** What the bank, or the pretend one, calls the transfer. */
+    transferReference: text('transfer_reference'),
+    failureReason: text('failure_reason'),
     createdAt: time('created_at').notNull().defaultNow(),
+    /** When it was sent. */
     paidAt: time('paid_at'),
   },
-  (table) => [check('payouts_amount', sql`${table.amountPaisa} > 0`)],
+  (table) => [
+    check('payouts_amount', sql`${table.amountPaisa} > 0`),
+    // Nobody can be paid twice for a day. A failed payout may be tried again.
+    uniqueIndex('payouts_owner_day')
+      .on(table.day, table.operatorId)
+      .where(sql`${table.driverId} is null and ${table.status} <> 'FAILED'`),
+    uniqueIndex('payouts_driver_day')
+      .on(table.day, table.driverId)
+      .where(sql`${table.driverId} is not null and ${table.status} <> 'FAILED'`),
+    index('payouts_operator').on(table.operatorId, table.createdAt),
+  ],
+).enableRLS();
+
+/** Which ledger entries a payout pays. They add up to its amount, and make its statement. */
+export const payoutEntries = pgTable(
+  'payout_entries',
+  {
+    payoutId: uuid('payout_id')
+      .notNull()
+      .references(() => payouts.id),
+    ledgerEntryId: uuid('ledger_entry_id')
+      .notNull()
+      .references(() => ledgerEntries.id),
+    /** False once the payout failed, so that another can pay the entry. */
+    active: boolean('active').notNull().default(true),
+  },
+  (table) => [
+    primaryKey({ columns: [table.payoutId, table.ledgerEntryId] }),
+    // The rule that no money is ever paid out twice.
+    uniqueIndex('payout_entries_paid_once')
+      .on(table.ledgerEntryId)
+      .where(sql`${table.active}`),
+  ],
 ).enableRLS();
 
 export const anomalies = pgTable('anomalies', {

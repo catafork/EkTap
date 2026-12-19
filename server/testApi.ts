@@ -11,6 +11,8 @@ import { devices, drivers, ledgerEntries } from './db/schema.js';
 import { createTestDb, DEMO_USERS } from './db/testDb.js';
 import { driverPayablePaisa } from './ledger.js';
 import type { PaymentProviders } from './payments.js';
+import { simulatedTransfer } from './payouts.js';
+import type { SendTransfer } from './payouts.js';
 
 /** Fake logins: the bearer token is the demo user's name, e.g. "admin". */
 const LOGINS: Record<string, string> = DEMO_USERS;
@@ -22,9 +24,15 @@ const verifyFakeLogin: VerifyToken = async (token) =>
 type RequestOptions = RequestInit & { token?: string; ip?: string };
 export type Call = (path: string, options?: RequestOptions) => Promise<Response>;
 
-export async function startTestApi(providers: PaymentProviders = {}) {
+/** What the fake scheduler sends. */
+export const CRON_SECRET = 'test-cron-secret';
+
+export async function startTestApi(
+  payments: PaymentProviders = {},
+  sendTransfer: SendTransfer = simulatedTransfer,
+) {
   const db = await createTestDb();
-  const app = createApp(db, verifyFakeLogin, providers);
+  const app = createApp(db, verifyFakeLogin, { payments, sendTransfer, cronSecret: CRON_SECRET });
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const { port } = server.address() as AddressInfo;

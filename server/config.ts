@@ -28,6 +28,13 @@ export const REVOKED_UPLOAD_MS = 24 * 60 * 60_000;
 /** A card registered without a tier expiry keeps its tier for one year. */
 export const DEFAULT_TIER_VALID_MS = 365 * 24 * 60 * 60_000;
 
+/** Rs 1,00,000. More than this in one day is a typing mistake, for fuel and for a lease. */
+export const DAILY_FUEL_MAX_PAISA = 10_000_000;
+export const DAILY_LEASE_MAX_PAISA = 10_000_000;
+
+/** The periods an owner compares their lease with EkTap over. */
+export const LEASE_COMPARISON_DAYS = [7, 30];
+
 /** A code for linking a card to a login. */
 export const CLAIM_CODE_VALID_MS = 24 * 60 * 60_000;
 export const CLAIM_MAX_WRONG_TRIES = 5;

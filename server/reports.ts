@@ -13,6 +13,8 @@ import type {
   BriefingResponse,
   ClearingResponse,
   Figures,
+  LeaseComparison,
+  LeaseComparisonResponse,
   OwnerSummary,
   SilentPhone,
   TripDetail,
@@ -20,7 +22,7 @@ import type {
 } from '../shared/api.js';
 import { addDays, nepalDay } from '../shared/nepalTime.js';
 import { briefingText, nepaliDigits } from '../shared/nepali.js';
-import { PHONE_SILENT_MS, SUMMARY_MAX_DAYS } from './config.js';
+import { LEASE_COMPARISON_DAYS, PHONE_SILENT_MS, SUMMARY_MAX_DAYS } from './config.js';
 import type { Db } from './db/client.js';
 import {
   cards,
@@ -35,7 +37,7 @@ import {
   vehicles,
 } from './db/schema.js';
 import { ApiProblem } from './errors.js';
-import { badRequest } from './input.js';
+import { badRequest, readDays } from './input.js';
 import type { DayRange } from './input.js';
 
 /** Run several reads on one unchanging view of the database, so their numbers agree. */
@@ -114,6 +116,8 @@ export function tripRecord(row: TripRow): TripRecord {
     distanceMetres: trip.distanceMetres,
     fullFarePaisa: trip.fullFarePaisa,
     discountPaisa: trip.discountPaisa,
+    ownerPercent: trip.ownerPercent,
+    fuelPaisa: trip.fuelPaisa,
     farePaisa: settled ? row.fare : null,
     ownerPaisa: settled ? row.owner : null,
     driverPaisa: settled ? row.driver : null,
@@ -303,11 +307,14 @@ async function selectFigures(db: Db, mine: Mine, { start, end }: DayRange) {
       discountPaisa: paisa('coalesce(sum(discount_paisa), 0)'),
       trips: paisa('count(*)'),
       riders: paisa('count(distinct card_id)'),
+      fuelPaisa: paisa('coalesce(sum(fuel_paisa), 0)'),
+      daysWithTrips: paisa('count(distinct day)'),
     })
     .from(
       sql`(
         with ride as (
           select ${trips.id} as id, ${trips.cardId} as card_id, ${trips.discountPaisa} as discount_paisa,
+            ${trips.fuelPaisa} as fuel_paisa,
             ${trips.vehicleId} as vehicle_id, ${vehicles.plate} as plate,
             ${trips.driverId} as driver_id, ${drivers.name} as driver_name,
             ${trips.startedAt} at time zone 'Asia/Kathmandu' as began
@@ -451,4 +458,70 @@ export async function getBriefing(
     date === today ? 'आज' : date === addDays(today, -1) ? 'हिजो' : `${nepaliDigits(date)} मा`;
   const totals = figures((await selectFigures(db, mine, range)).find(isTotal));
   return { date, text: briefingText(when, totals) };
+}
+
+/**
+ * A fixed daily lease (thekka) next to EkTap, over the last 7 and 30 whole days.
+ *
+ * Only days a vehicle took fares on count, for both sides. Under a lease the
+ * driver keeps all fares, pays the owner the lease and buys the fuel. With EkTap
+ * the owner buys the fuel, with the money set aside for it. Fuel is taken off in
+ * both, so that owner and driver together always have the same to share.
+ */
+export async function compareLeases(db: Db, mine: Mine): Promise<LeaseComparisonResponse> {
+  const yesterday = addDays(nepalDay(new Date()), -1);
+  return snapshot(db, async (tx) => {
+    const leased = await tx
+      .select()
+      .from(vehicles)
+      .where(and(mine(vehicles.operatorId), isNotNull(vehicles.dailyLeasePaisa)))
+      .orderBy(asc(vehicles.plate));
+    const periods: LeaseComparisonResponse['periods'] = [];
+    for (const days of LEASE_COMPARISON_DAYS) {
+      const range = readDays({ from: addDays(yesterday, 1 - days), to: yesterday });
+      const rows = await selectFigures(tx, mine, range);
+      const perVehicle = leased.map((vehicle): LeaseComparison['vehicles'][number] => {
+        const row = rows.find((candidate) => candidate.vehicleId === vehicle.id);
+        const dailyLeasePaisa = vehicle.dailyLeasePaisa as number;
+        const daysWithData = row?.daysWithTrips ?? 0;
+        const incomePaisa = row?.earningsPaisa ?? 0;
+        const fuelPaisa = row?.fuelPaisa ?? 0;
+        const leasePaisa = dailyLeasePaisa * daysWithData;
+        return {
+          id: vehicle.id,
+          plate: vehicle.plate,
+          dailyLeasePaisa,
+          daysWithData,
+          incomePaisa,
+          fuelPaisa,
+          lease: { ownerPaisa: leasePaisa, driverPaisa: incomePaisa - fuelPaisa - leasePaisa },
+          ektap: {
+            ownerPaisa: (row?.ownerPaisa ?? 0) - fuelPaisa,
+            driverPaisa: row?.driverPaisa ?? 0,
+          },
+        };
+      });
+      const total = (pick: (vehicle: (typeof perVehicle)[number]) => number) =>
+        perVehicle.reduce((sum, vehicle) => sum + pick(vehicle), 0);
+      periods.push({
+        days,
+        from: range.from,
+        to: range.to,
+        totals: {
+          incomePaisa: total((vehicle) => vehicle.incomePaisa),
+          fuelPaisa: total((vehicle) => vehicle.fuelPaisa),
+          lease: {
+            ownerPaisa: total((vehicle) => vehicle.lease.ownerPaisa),
+            driverPaisa: total((vehicle) => vehicle.lease.driverPaisa),
+          },
+          ektap: {
+            ownerPaisa: total((vehicle) => vehicle.ektap.ownerPaisa),
+            driverPaisa: total((vehicle) => vehicle.ektap.driverPaisa),
+          },
+        },
+        vehicles: perVehicle,
+      });
+    }
+    return { periods };
+  });
 }

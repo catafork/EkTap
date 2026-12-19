@@ -64,6 +64,13 @@
       "when": 1797689374119,
       "tag": "0008_wallet",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797690395249,
+      "tag": "0009_payouts",
+      "breakpoints": true
     }
   ]
 }

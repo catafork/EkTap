@@ -114,8 +114,9 @@ describe('operators', () => {
     const phone = await pair(call, bus.id, driver.code);
     const uid = REGULAR.tagSerial;
     await sync(call, phone.token, [
-      tapAt(new Date(Date.now() - HOUR_MS), 'ON', uid, 0),
-      tapAt(new Date(), 'OFF', uid, 4),
+      // From now on, as the new share is only for rides that begin after it.
+      tapAt(new Date(Date.now() + 1000), 'ON', uid, 0),
+      tapAt(new Date(Date.now() + 2000), 'OFF', uid, 4),
     ]);
     expect(await earned(db, id, phone.deviceId)).toEqual({ owner: 1440, driver: 960 });
   });

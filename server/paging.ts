@@ -69,16 +69,20 @@ export function idOrder(id: Column): SQL {
 }
 
 // Postgres keeps microseconds and a cursor only milliseconds, so both sides are cut to those.
-const milliseconds = (time: Column) => sql`date_trunc('milliseconds', ${time})`;
+const milliseconds = (time: Column | SQL) => sql`date_trunc('milliseconds', ${time})`;
 
 /** For a list with the newest first, whose cursor is [time, id]. */
-export function afterNewest(time: Column, id: Column, after: string[] | null): SQL | undefined {
+export function afterNewest(
+  time: Column | SQL,
+  id: Column | SQL,
+  after: string[] | null,
+): SQL | undefined {
   if (after === null) return undefined;
   const at = parseTimestamp(after[0]);
   if (after.length !== 2 || at === null) throw badCursor();
   return sql`(${milliseconds(time)}, ${id}::text) < (${at.toISOString()}::timestamptz, ${after[1]})`;
 }
 
-export function newestFirst(time: Column, id: Column): SQL[] {
+export function newestFirst(time: Column | SQL, id: Column | SQL): SQL[] {
   return [sql`${milliseconds(time)} desc`, sql`${id}::text desc`];
 }

@@ -298,6 +298,8 @@ describe('owner trips', () => {
         distanceMetres: 4000,
         fullFarePaisa: 2400,
         discountPaisa: 0,
+        ownerPercent: 70,
+        fuelPaisa: 0,
         farePaisa: 2400,
         ownerPaisa: 1680,
         driverPaisa: 720,

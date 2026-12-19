@@ -358,6 +358,8 @@ replace the old one. Trips that are still open are not sent.
       "distanceMetres": 4000,
       "fullFarePaisa": 2400,
       "discountPaisa": 1100,
+      "ownerPercent": 70,
+      "fuelPaisa": 0,
       "farePaisa": 1300,
       "ownerPaisa": 910,
       "driverPaisa": 390
@@ -677,8 +679,8 @@ Put the money of an `OVER_LIMIT` top-up on its card.
 ### POST /api/admin/topups/check-pending
 
 Ask the providers about pending top-ups, for passengers who paid and closed the
-browser. Up to 20 at a time, those not asked about for longest first. Nothing
-calls it on a schedule yet.
+browser. Up to 20 at a time, those not asked about for longest first. Nobody
+calls it by itself, but the daily job does the same.
 
 - **Role:** `ADMIN`
 - **Input:** none
@@ -689,6 +691,165 @@ calls it on a schedule yet.
 ```json
 { "checked": 3, "paid": 1, "failed": 1, "notAnswered": 0 }
 ```
+
+## Admin: payouts
+
+Once a day, owners and drivers are paid what the ledger says they are owed.
+
+**Transfers are simulated.** No real money moves, and every answer says
+`"simulated": true`. Say so wherever payouts are shown.
+
+- A payout for a day covers rides that began by the end of that day in Nepal and
+  are not in an earlier payout. A ride that syncs after the run goes into the next
+  one.
+- Each operator and each driver gets at most one payout for a day.
+- Nobody gets a negative payout. When a correction shows that too much was paid,
+  it comes off the next ones.
+- An operator without an owner login is not paid until it has one.
+
+| `status` | Meaning |
+| --- | --- |
+| `PENDING` | Saved, and not sent yet. The next run sends it. |
+| `SENT` | Sent |
+| `FAILED` | Not paid. The money is owed again and goes into the next payout. |
+
+### GET /api/admin/payouts
+
+Every payout, the newest first.
+
+- **Role:** `ADMIN`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<Payout>`
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "b7a0c1f2-6d1e-4b5c-8f0a-2e9d3c4b5a61",
+      "day": "2026-12-18",
+      "payee": { "type": "DRIVER", "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10", "name": "Sita" },
+      "operator": { "id": "KOSHI-FLEET", "name": "Koshi Fleet" },
+      "amountPaisa": 126000,
+      "status": "SENT",
+      "simulated": true,
+      "transferReference": "SIM-b7a0c1f2",
+      "failureReason": null,
+      "createdAt": "2026-12-18T19:00:04.000Z",
+      "sentAt": "2026-12-18T19:00:05.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### GET /api/admin/payouts/:id
+
+One payout.
+
+- **Role:** `ADMIN`
+- **Output:** `Payout`, as above
+- **Errors:** 404 `UNKNOWN_PAYOUT`
+
+`GET /api/admin/payouts/b7a0c1f2-6d1e-4b5c-8f0a-2e9d3c4b5a61`
+
+### GET /api/admin/payouts/:id/trips
+
+The statement: every trip the payout pays for, the latest first. All `sharePaisa`
+together are the payout's `amountPaisa`. A trip that was corrected after it was
+paid is here again with the difference, which can be negative.
+
+- **Role:** `ADMIN`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<PayoutLine>`
+- **Errors:** 404 `UNKNOWN_PAYOUT`
+
+```json
+{
+  "items": [
+    {
+      "tripId": "Zk3v9TqLw0aXe7RbYc1NhQ",
+      "startedAt": "2026-12-18T03:15:00.000Z",
+      "plate": "DEMO Kha 2001",
+      "routeName": "Demo route 1",
+      "distanceMetres": 4000,
+      "farePaisa": 2400,
+      "sharePaisa": 720
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### GET /api/admin/payouts/:id/csv
+
+The whole statement as a CSV file, for a spreadsheet. Amounts are in rupees and
+times are in Nepal.
+
+- **Role:** `ADMIN`
+- **Output:** `text/csv`, as a download. It needs the `Authorization` header like
+  every other route, so fetch it and save the result: a plain link will not work.
+- **Errors:** 404 `UNKNOWN_PAYOUT`
+
+```csv
+Trip,Began (Nepal time),Plate,Route,Distance (km),Fare (Rs),Share (Rs)
+"Zk3v9TqLw0aXe7RbYc1NhQ",2026-12-18 09:00,"DEMO Kha 2001","Demo route 1",4.000,24.00,7.20
+"Total",,,,,,7.20
+```
+
+### POST /api/admin/payouts/:id/fail
+
+Mark a payout as failed, for a transfer that bounced. Its money is owed again.
+
+- **Role:** `ADMIN`
+- **Input:** `MarkPayoutFailedRequest`. The reason is 1 to 200 characters.
+- **Output:** the changed `Payout`
+- **Errors:** 404 `UNKNOWN_PAYOUT`, 409 `PAYOUT_FAILED` (it has failed already)
+
+```json
+{ "reason": "The bank returned it: account closed" }
+```
+
+### POST /api/admin/daily-job
+
+Run the daily job by hand. In this order it closes trips open for over 12 hours,
+asks the payment providers about pending top-ups, and pays out yesterday in
+Nepal, with any earlier day that was missed. Running it again does nothing twice.
+
+- **Role:** `ADMIN`
+- **Input:** none
+- **Output:** `DailyJobResponse`. A step that failed is `null` and named in
+  `failedSteps`; the others still ran. `payouts.errors` counts payees something
+  went wrong for, who are tried again by the next run.
+- **Errors:** none of its own
+
+```json
+{
+  "closedTrips": 3,
+  "topUps": { "checked": 2, "paid": 1, "failed": 1, "notAnswered": 0 },
+  "payouts": {
+    "day": "2026-12-18",
+    "simulated": true,
+    "created": 4,
+    "sent": 4,
+    "failed": 0,
+    "pending": 0,
+    "errors": 0
+  },
+  "failedSteps": []
+}
+```
+
+### GET /api/cron/daily
+
+The same job, for Vercel's scheduler. **Not for the frontend to call.** Vercel
+starts it every day between 19:00 and 19:59 UTC, which is 00:45 to 01:44 in Nepal,
+and sends the server's `CRON_SECRET`. Without that variable on the server, it
+refuses everyone.
+
+- **Role:** none. `Authorization: Bearer <CRON_SECRET>`
+- **Output:** `DailyJobResponse`, as above
+- **Errors:** 401 `NOT_SIGNED_IN`
 
 ## Admin: operators
 
@@ -748,8 +909,9 @@ Create an operator. It has no owner yet and is `PENDING`.
 
 ### PATCH /api/admin/operators/:id
 
-Change the name, the share, or both. A new share applies to rides charged from
-now on.
+Change the name, the share, or both. A new share applies to rides that begin from
+now on. An owner can set more, like a fuel amount, with
+`POST /api/owner/split-rules`.
 
 - **Role:** `ADMIN`
 - **Input:** `EditOperatorRequest`
@@ -1331,7 +1493,8 @@ The owner's vehicles, retired ones too.
       "kind": "BUS",
       "routeId": "DEMO-R1",
       "routeName": "Demo route 1",
-      "status": "ACTIVE"
+      "status": "ACTIVE",
+      "dailyLeasePaisa": 250000
     }
   ],
   "nextCursor": null
@@ -1383,6 +1546,77 @@ used again. A phone that is already on it keeps working until it is revoked.
 - **Errors:** 404 `UNKNOWN_VEHICLE`
 
 `POST /api/owner/vehicles/DEMO-BUS-1/retire`
+
+### PUT /api/owner/vehicles/:id/lease
+
+Save what the owner charges a driver a day for this vehicle without EkTap (the
+thekka), to compare it in `GET /api/owner/lease-comparison`. It changes nothing
+else.
+
+- **Role:** `OWNER`
+- **Input:** `SetLeaseRequest`. `null` takes it away.
+- **Output:** the changed `OwnerVehicle`
+- **Errors:** 404 `UNKNOWN_VEHICLE`
+
+```json
+{ "dailyLeasePaisa": 250000 }
+```
+
+### GET /api/owner/split-rules
+
+Every version of how fares are shared, the latest to start first. None is ever
+changed or deleted.
+
+For each trip, the rule in force when the passenger **tapped in** is used, also
+when the trip syncs days later. A vehicle's own rule goes before the operator's
+default.
+
+`dailyFuelPaisa` goes to the owner before anything is shared, from the vehicle's
+first fares of each day. If a day brings in less than that, all of it is fuel. A
+paisa that does not divide goes to the owner.
+
+- **Role:** `OWNER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<SplitRuleVersion>`
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "2f5b8f0e-3c0b-4d0e-9b0a-7c8d9e0f1a2b",
+      "operatorId": "KOSHI-FLEET",
+      "vehicle": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001" },
+      "ownerPercent": 60,
+      "driverPercent": 40,
+      "dailyFuelPaisa": 300000,
+      "startsAt": "2026-12-20T18:15:00.000Z"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### POST /api/owner/split-rules
+
+Add a version, for an operator or for one vehicle.
+
+- **Role:** `OWNER`
+- **Input:** `AddSplitRuleRequest`. The two percentages are whole numbers that add
+  up to 100. `startsAt` is now when left out, and never in the past. To give up a
+  vehicle's own rule, send `"useOperatorDefault": true` instead of percentages.
+- **Output:** 201 with a `SplitRuleVersion`
+- **Errors:** 404 `UNKNOWN_OPERATOR`, 404 `UNKNOWN_VEHICLE`
+
+```json
+{
+  "operatorId": "KOSHI-FLEET",
+  "vehicleId": "DEMO-BUS-1",
+  "ownerPercent": 60,
+  "driverPercent": 40,
+  "dailyFuelPaisa": 300000
+}
+```
 
 ### GET /api/owner/drivers
 
@@ -1591,6 +1825,99 @@ that is. Revoke a phone to take it off the list.
   ]
 }
 ```
+
+### GET /api/owner/lease-comparison
+
+A fixed daily lease (thekka) next to EkTap, for the owner and for the driver, over
+the last 7 and the last 30 whole days. Only vehicles with a lease saved are in it.
+
+Both sides count only the days a vehicle took fares on: `daysWithData`. Show that
+number, as a comparison over two days says little.
+
+- `lease`: the owner gets the lease for each day, and the driver keeps the rest.
+  The driver's side is negative when the fares did not cover the lease.
+- `ektap`: what each really got.
+- Fuel is taken off both sides: the driver buys it under a lease, and the owner
+  with EkTap. It is the fuel amount from the split rules, so without one it is 0.
+
+- **Role:** `OWNER`
+- **Output:** `LeaseComparisonResponse`
+- **Errors:** none of its own
+
+```json
+{
+  "periods": [
+    {
+      "days": 7,
+      "from": "2026-12-12",
+      "to": "2026-12-18",
+      "totals": {
+        "incomePaisa": 3000000,
+        "fuelPaisa": 1500000,
+        "lease": { "ownerPaisa": 1250000, "driverPaisa": 250000 },
+        "ektap": { "ownerPaisa": 900000, "driverPaisa": 600000 }
+      },
+      "vehicles": [
+        {
+          "id": "DEMO-BUS-1",
+          "plate": "DEMO Kha 2001",
+          "dailyLeasePaisa": 250000,
+          "daysWithData": 5,
+          "incomePaisa": 3000000,
+          "fuelPaisa": 1500000,
+          "lease": { "ownerPaisa": 1250000, "driverPaisa": 250000 },
+          "ektap": { "ownerPaisa": 900000, "driverPaisa": 600000 }
+        }
+      ]
+    }
+  ]
+}
+```
+
+### GET /api/owner/payouts
+
+Payouts to the owner's operators and to their drivers, the newest first. How
+payouts work, and what they look like, is under "Admin: payouts".
+
+- **Role:** `OWNER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<Payout>`
+- **Errors:** none of its own
+
+```json
+{ "items": [], "nextCursor": null }
+```
+
+### GET /api/owner/payouts/:id
+
+One payout.
+
+- **Role:** `OWNER`
+- **Output:** `Payout`
+- **Errors:** 404 `UNKNOWN_PAYOUT`
+
+`GET /api/owner/payouts/b7a0c1f2-6d1e-4b5c-8f0a-2e9d3c4b5a61`
+
+### GET /api/owner/payouts/:id/trips
+
+Its statement, as in `GET /api/admin/payouts/:id/trips`.
+
+- **Role:** `OWNER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<PayoutLine>`
+- **Errors:** 404 `UNKNOWN_PAYOUT`
+
+`GET /api/owner/payouts/b7a0c1f2-6d1e-4b5c-8f0a-2e9d3c4b5a61/trips`
+
+### GET /api/owner/payouts/:id/csv
+
+Its statement as a CSV file, as in `GET /api/admin/payouts/:id/csv`.
+
+- **Role:** `OWNER`
+- **Output:** `text/csv`, as a download
+- **Errors:** 404 `UNKNOWN_PAYOUT`
+
+`GET /api/owner/payouts/b7a0c1f2-6d1e-4b5c-8f0a-2e9d3c4b5a61/csv`
 
 ### GET /api/owner/trips
 

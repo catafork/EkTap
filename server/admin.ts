@@ -16,10 +16,14 @@ import type {
   CreateFareTableRequest,
   CreateOperatorRequest,
   CreateRouteRequest,
+  DailyJobResponse,
   EditFareTableRequest,
   EditOperatorRequest,
   EditRouteRequest,
+  MarkPayoutFailedRequest,
   Page,
+  Payout,
+  PayoutLine,
   Person,
   ReplaceStopsRequest,
   RouteDetail,
@@ -39,9 +43,12 @@ import {
   NAME_MAX_LENGTH,
   ROUTE_MAX_KM,
   ROUTE_MAX_STOPS,
+  STATUS_REASON_MAX_LENGTH,
 } from './config.js';
 import type { Db } from './db/client.js';
-import { fareTables, operators, profiles, routes, routeStops, splitRules } from './db/schema.js';
+import { fareTables, operators, payouts, profiles, routes, routeStops } from './db/schema.js';
+import { runDailyJob } from './dailyJob.js';
+import type { Services } from './dailyJob.js';
 import { ApiProblem } from './errors.js';
 import { epochSeconds, loadFareTables } from './fareTables.js';
 import { hasId, newShortId } from './ids.js';
@@ -55,8 +62,16 @@ import {
 } from './input.js';
 import type { Unchecked } from './input.js';
 import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
-import type { PaymentProviders } from './payments.js';
+import {
+  getPayout,
+  listPayoutLines,
+  listPayouts,
+  markPayoutFailed,
+  payoutCsv,
+  payoutFileName,
+} from './payouts.js';
 import { getClearing, getTripDetail, readAfter } from './reports.js';
+import { currentOwnerPercent, FROM_THE_START, setOwnerPercent } from './splitRules.js';
 import { checkPendingTopUps, listAllTopUps, releaseTopUp } from './topups.js';
 
 // ---- Operators ----
@@ -71,12 +86,10 @@ function selectOperators(db: Db, where: SQL | undefined) {
       status: operators.status,
       ownerId: operators.ownerId,
       ownerEmail: profiles.email,
-      // Without a rule the owner gets the whole fare.
-      ownerPercent: sql<number>`coalesce(${splitRules.ownerPercent}, 100)`,
+      ownerPercent: currentOwnerPercent(sql`${operators.id}`),
     })
     .from(operators)
     .leftJoin(profiles, eq(profiles.id, operators.ownerId))
-    .leftJoin(splitRules, eq(splitRules.operatorId, operators.id))
     .where(where)
     .$dynamic();
 }
@@ -85,14 +98,6 @@ async function getOperator(db: Db, id: string): Promise<AdminOperator> {
   const [operator] = await selectOperators(db, eq(operators.id, id));
   if (operator === undefined) throw new ApiProblem('UNKNOWN_OPERATOR', 'There is no such operator.');
   return operator;
-}
-
-async function setSplit(db: Db, operatorId: string, ownerPercent: number): Promise<void> {
-  const split = { ownerPercent, driverPercent: 100 - ownerPercent };
-  await db
-    .insert(splitRules)
-    .values({ operatorId, ...split })
-    .onConflictDoUpdate({ target: splitRules.operatorId, set: split });
 }
 
 // ---- Routes ----
@@ -230,7 +235,7 @@ function adminFareTable(row: typeof fareTables.$inferSelect): AdminFareTable {
   };
 }
 
-export function adminRouter(db: Db, providers: PaymentProviders): Router {
+export function adminRouter(db: Db, services: Services): Router {
   const router = Router();
 
   router.get('/clearing', async (req, res: Response<ClearingResponse>) => {
@@ -247,11 +252,39 @@ export function adminRouter(db: Db, providers: PaymentProviders): Router {
   });
 
   router.post('/topups/check-pending', async (_req, res: Response<CheckPendingResponse>) => {
-    res.json(await checkPendingTopUps(db, providers));
+    res.json(await checkPendingTopUps(db, services.payments));
   });
 
   router.post('/topups/:id/release', async (req, res: Response<AdminTopUp>) => {
     res.json(await releaseTopUp(db, req.params.id));
+  });
+
+  router.post('/daily-job', async (_req, res: Response<DailyJobResponse>) => {
+    res.json(await runDailyJob(db, services, new Date()));
+  });
+
+  router.get('/payouts', async (req, res: Response<Page<Payout>>) => {
+    res.json(await listPayouts(db, undefined, req.query));
+  });
+
+  router.get('/payouts/:id', async (req, res: Response<Payout>) => {
+    res.json(await getPayout(db, hasId(payouts.id, req.params.id)));
+  });
+
+  router.get('/payouts/:id/trips', async (req, res: Response<Page<PayoutLine>>) => {
+    const { id } = await getPayout(db, hasId(payouts.id, req.params.id));
+    res.json(await listPayoutLines(db, id, req.query));
+  });
+
+  router.get('/payouts/:id/csv', async (req, res) => {
+    const payout = await getPayout(db, hasId(payouts.id, req.params.id));
+    res.type('text/csv').attachment(payoutFileName(payout)).send(await payoutCsv(db, payout));
+  });
+
+  router.post('/payouts/:id/fail', async (req, res: Response<Payout>) => {
+    const { reason } = (req.body ?? {}) as Unchecked<MarkPayoutFailedRequest>;
+    const why = requireText(reason, 'reason', STATUS_REASON_MAX_LENGTH);
+    res.json(await markPayoutFailed(db, req.params.id, why));
   });
 
   router.get('/operators', async (req, res: Response<Page<AdminOperator>>) => {
@@ -269,7 +302,7 @@ export function adminRouter(db: Db, providers: PaymentProviders): Router {
     const id = newShortId();
     await db.transaction(async (tx) => {
       await tx.insert(operators).values({ id, name });
-      await setSplit(tx, id, ownerPercent);
+      await setOwnerPercent(tx, id, ownerPercent, FROM_THE_START);
     });
     res.status(201).json(await getOperator(db, id));
   });
@@ -286,7 +319,7 @@ export function adminRouter(db: Db, providers: PaymentProviders): Router {
     const { id } = await getOperator(db, req.params.id);
     await db.transaction(async (tx) => {
       if (name !== undefined) await tx.update(operators).set({ name }).where(eq(operators.id, id));
-      if (ownerPercent !== undefined) await setSplit(tx, id, ownerPercent);
+      if (ownerPercent !== undefined) await setOwnerPercent(tx, id, ownerPercent, new Date());
     });
     res.json(await getOperator(db, id));
   });
