@@ -22,9 +22,10 @@ function appLink(ticket: string, state: string): string {
 }
 
 /**
- * Sign in for the EkTap app. The app opens this page in the browser; once signed
- * in, Open EkTap hands the app a one-time ticket for the same login. The ticket is
- * fetched ahead, so the tap itself opens the app: Chrome opens an app only on a tap.
+ * Sign in for the EkTap app. The app opens this page in the browser with a random
+ * state; once signed in, the page leaves a one-time ticket for the same login on the
+ * server under that state, and the app collects it as soon as the passenger is back
+ * in it. Open EkTap is a shortcut back; some phones' browsers don't follow it.
  */
 export function AppSignIn() {
   const { isLoaded, isSignedIn } = useAuth();
@@ -39,7 +40,7 @@ export function AppSignIn() {
     if (!isSignedIn || !validState) return;
     let current = true;
     const fetchTicket = () =>
-      post<{ ticket: string }>('/app-ticket', {}).then(
+      post<{ ticket: string }>('/app-ticket', { state }).then(
         ({ ticket }) => {
           if (!current) return;
           setLink(appLink(ticket, state));
@@ -75,7 +76,11 @@ export function AppSignIn() {
       {isSignedIn && (
         <div className="flex max-w-sm flex-col items-center gap-4">
           <h1 className="text-2xl font-semibold tracking-tight">You're signed in</h1>
-          <p className="text-muted-foreground">Go back to the app to top up your card.</p>
+          <p className="text-muted-foreground">
+            {link === null
+              ? 'Getting the app ready…'
+              : 'Now go back to the EkTap app: it signs in by itself. Use your Back button or the app switcher.'}
+          </p>
           {link === null ? (
             <Button size="lg" className="w-full" disabled>
               <Loader2 className="animate-spin" />

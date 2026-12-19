@@ -426,3 +426,47 @@ export const ledgerEntries = pgTable(
     index('ledger_entries_device').on(table.deviceId),
   ],
 ).enableRLS();
+
+/**
+ * Sign-in tickets waiting for the EkTap app. The app opens the website's
+ * /app-sign-in with a random state; once the passenger signs in there, the
+ * website leaves a one-time Clerk ticket here under that state, and the app
+ * collects it. Each row is read once and lasts two minutes.
+ */
+export const appSignIns = pgTable('app_sign_ins', {
+  state: text('state').primaryKey(),
+  ticket: text('ticket').notNull(),
+  createdAt: time('created_at').notNull().defaultNow(),
+}).enableRLS();
+
+export const paymentProviderEnum = pgEnum('payment_provider', ['ESEWA', 'KHALTI']);
+export const paymentStatusEnum = pgEnum('payment_status', ['PENDING', 'PAID', 'FAILED']);
+
+/**
+ * A top-up paid through eSewa or Khalti. The money reaches the card only once
+ * the gateway itself says the payment is complete (server/payments.ts). The id
+ * is eSewa's transaction_uuid and Khalti's purchase_order_id.
+ */
+export const payments = pgTable(
+  'payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    cardId: varchar('card_id', { length: CARD_ID_MAX_LENGTH })
+      .notNull()
+      .references(() => cards.id),
+    holderId: uuid('holder_id')
+      .notNull()
+      .references(() => profiles.id),
+    provider: paymentProviderEnum('provider').notNull(),
+    amountPaisa: paisa('amount_paisa').notNull(),
+    status: paymentStatusEnum('status').notNull().default('PENDING'),
+    /** Khalti's pidx, set once Khalti has accepted the payment. */
+    providerRef: text('provider_ref'),
+    createdAt: time('created_at').notNull().defaultNow(),
+    settledAt: time('settled_at'),
+  },
+  (table) => [
+    check('payments_amount_positive', sql`${table.amountPaisa} > 0`),
+    index('payments_holder').on(table.holderId),
+  ],
+).enableRLS();

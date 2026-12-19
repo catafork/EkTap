@@ -10,3 +10,5 @@ dev-dist/
 CLAUDE.md
 coverage/
 docs/SPEC.md
+.vercel
+.env*

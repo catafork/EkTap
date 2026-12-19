@@ -36,6 +36,20 @@
       "when": 1797699617681,
       "tag": "0004_clerk_login",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797704431279,
+      "tag": "0005_app_sign_ins",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797706199064,
+      "tag": "0006_payments",
+      "breakpoints": true
     }
   ]
 }

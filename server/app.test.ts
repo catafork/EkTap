@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app.js';
 import { DEMO_EMAILS } from './db/demoData.js';
 import { createTestDb, DEMO_USERS } from './db/testDb.js';
-import { fakeLogins } from './testApi.js';
+import { fakeGateways, fakeLogins } from './testApi.js';
 
 const LOGINS = fakeLogins({
   owner: DEMO_EMAILS.koshiOwner,
@@ -18,7 +18,7 @@ const LOGINS = fakeLogins({
 let server: Server;
 
 beforeAll(async () => {
-  const app = createApp(await createTestDb(), LOGINS);
+  const app = createApp(await createTestDb(), LOGINS, fakeGateways().gateways);
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => resolve());
   });
@@ -76,10 +76,22 @@ describe('first Clerk login', () => {
 });
 
 describe('app ticket', () => {
-  it('signs the same login in on the app, and needs a login', async () => {
-    const ticket = await request('/api/app-ticket', 'passenger', { method: 'POST' });
-    expect(await ticket.json()).toEqual({ ticket: 'ticket_for_passenger' });
-    expect((await request('/api/app-ticket', undefined, { method: 'POST' })).status).toBe(401);
+  const STATE = 'state-from-the-app-0123456789';
+  const leave = (token: string | undefined, state: unknown) =>
+    request('/api/app-ticket', token, { method: 'POST', body: JSON.stringify({ state }) });
+  const collect = (state: string) => request(`/api/app-ticket/${state}`);
+
+  it('hands the same login to the app once, under its state', async () => {
+    expect((await collect(STATE)).status).toBe(404);
+    expect((await leave('passenger', STATE)).status).toBe(200);
+    expect(await (await collect(STATE)).json()).toEqual({ ticket: 'ticket_for_passenger' });
+    expect((await collect(STATE)).status).toBe(404);
+  });
+
+  it('needs a login and a proper state', async () => {
+    expect((await leave(undefined, STATE)).status).toBe(401);
+    expect((await leave('passenger', 'short')).status).toBe(400);
+    expect((await leave('passenger', undefined)).status).toBe(400);
   });
 });
 

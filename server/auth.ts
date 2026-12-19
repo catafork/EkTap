@@ -16,7 +16,7 @@ export type Login = {
 };
 
 /** How long an app sign-in ticket lasts: long enough to tap Open EkTap. */
-const APP_TICKET_SECONDS = 120;
+export const APP_TICKET_SECONDS = 120;
 
 /** The login a token belongs to, or null when the token is no good. */
 export type VerifyToken = (token: string) => Promise<Login | null>;

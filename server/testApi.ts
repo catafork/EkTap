@@ -5,6 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { createApp } from './app.js';
 import type { VerifyToken } from './auth.js';
+import type { GatewayStatus, Gateways } from './gateways.js';
 import { DEMO_EMAILS } from './db/demoData.js';
 import type { Db } from './db/client.js';
 import { ledgerEntries } from './db/schema.js';
@@ -22,12 +23,24 @@ export function fakeLogins(emails: Record<string, string | null>): VerifyToken {
       : null;
 }
 
+/** eSewa and Khalti stand-ins. Each payment is NOT_STARTED until a test says what the gateway answers. */
+export function fakeGateways() {
+  const answers = new Map<string, GatewayStatus>();
+  const gateways: Gateways = {
+    startKhalti: async (payment) => ({ ref: `pidx-${payment.id}`, url: `https://khalti.test/pay/${payment.id}` }),
+    esewaForm: (payment) => ({ action: 'https://esewa.test/form', fields: { transaction_uuid: payment.id } }),
+    status: async (payment) => answers.get(payment.id) ?? 'NOT_STARTED',
+  };
+  return { gateways, answer: (paymentId: string, status: GatewayStatus) => answers.set(paymentId, status) };
+}
+
 type RequestOptions = RequestInit & { token?: string };
 export type Call = (path: string, options?: RequestOptions) => Promise<Response>;
 
 export async function startTestApi() {
   const db = await createTestDb();
-  const app = createApp(db, fakeLogins(DEMO_EMAILS));
+  const gateway = fakeGateways();
+  const app = createApp(db, fakeLogins(DEMO_EMAILS), gateway.gateways);
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const { port } = server.address() as AddressInfo;
@@ -46,7 +59,7 @@ export async function startTestApi() {
     });
     await db.$client.close();
   };
-  return { db, call, close };
+  return { db, call, close, gateway };
 }
 
 export type TestApi = Awaited<ReturnType<typeof startTestApi>>;

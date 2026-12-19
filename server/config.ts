@@ -29,3 +29,6 @@ export const FORGOTTEN_TRIP_MS = 12 * 60 * 60_000;
 
 /** Most taps one /api/sync/events request may carry. The phone sends 100 at a time. */
 export const READER_MAX_EVENTS_PER_SYNC = 500;
+
+/** A gateway payment the passenger never started paying is given up on after this. */
+export const PAYMENT_ABANDONED_MS = 30 * 60_000;
