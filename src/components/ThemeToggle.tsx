@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Moon, Sun } from 'lucide-react';
+import { useLang } from '@/i18n/lang';
 import { cn } from '@/lib/utils';
 
 export type Theme = 'light' | 'dark';
@@ -49,6 +50,7 @@ export function applyTheme(theme: Theme, persist = true): void {
 }
 
 export function ThemeToggle({ className }: { className?: string }) {
+  const lang = useLang();
   const [theme, setTheme] = useState<Theme>(() => getInitialTheme());
 
   useEffect(() => {
@@ -71,7 +73,14 @@ export function ThemeToggle({ className }: { className?: string }) {
 
   const isDark = theme === 'dark';
   const next: Theme = isDark ? 'light' : 'dark';
-  const label = isDark ? 'Switch to light mode' : 'Switch to dark mode';
+  const label =
+    lang === 'ne'
+      ? isDark
+        ? 'लाइट मोडमा बदल्नुहोस्'
+        : 'डार्क मोडमा बदल्नुहोस्'
+      : isDark
+        ? 'Switch to light mode'
+        : 'Switch to dark mode';
 
   return (
     <button

@@ -15,6 +15,11 @@
           document.documentElement.dataset.theme = t;
           var meta = document.querySelector('meta[name="theme-color"]');
           if (meta) meta.setAttribute('content', t === 'dark' ? '#090e0c' : '#f2f5f3');
+          var l = localStorage.getItem('ektap.lang');
+          if (l === 'ne' || l === 'en') {
+            document.documentElement.lang = l;
+            document.documentElement.dataset.lang = l;
+          }
         } catch (e) {
           document.documentElement.dataset.theme = 'light';
         }

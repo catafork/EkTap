@@ -7,6 +7,7 @@ import { Check, Loader2, TriangleAlert, X } from 'lucide-react';
 import { errorText } from '@/api';
 import type { List } from '@/api';
 import { Button } from '@/components/Button';
+import { useLang } from '@/i18n/lang';
 import { cn } from '@/lib/utils';
 
 // ---- Page ----
@@ -145,8 +146,9 @@ export function Plate({ children }: { children: string }) {
 // ---- Waiting, failing, empty ----
 
 export function Loading() {
+  const ne = useLang() === 'ne';
   return (
-    <div aria-label="Loading" role="status" className="space-y-6">
+    <div aria-label={ne ? 'लोड हुँदैछ' : 'Loading'} role="status" className="space-y-6">
       <div className="h-10 w-56 animate-pulse rounded-lg bg-muted" />
       <div className="h-24 animate-pulse rounded-2xl bg-card" />
       <div className="h-72 animate-pulse rounded-2xl bg-card" />
@@ -170,7 +172,12 @@ export function Empty({ children }: { children: ReactNode }) {
 }
 
 export function NotFound() {
-  return <PageHeader title="Not found">There is no page at this address.</PageHeader>;
+  const ne = useLang() === 'ne';
+  return (
+    <PageHeader title={ne ? 'फेला परेन' : 'Not found'}>
+      {ne ? 'यो ठेगानामा कुनै पेज छैन।' : 'There is no page at this address.'}
+    </PageHeader>
+  );
 }
 
 // ---- Tables ----
