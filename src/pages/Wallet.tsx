@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { rupeesToPaisa } from '../../shared/money';
 import { ApiError, post, useApi } from '../api';
 import { cardNumber, dateTime, km, rupees, tierName } from '../format';
-import { card, field, filledButton, pageTitle, tonalButton } from '../ui';
+import { card, compactField, field, filledButton, pageTitle, tonalButton } from '../ui';
 
 type WalletCard = {
   id: string;
@@ -151,7 +151,7 @@ function TopUp({
           placeholder={`Other amount (${rupees(limits.minPaisa)} – ${rupees(limits.maxPaisa)})`}
           value={rupeesText}
           onChange={(event) => setRupeesText(event.target.value)}
-          className={`${field} h-10`}
+          className={compactField}
         />
         <button type="submit" disabled={busy} className={filledButton}>
           Top up

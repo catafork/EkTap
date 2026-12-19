@@ -12,8 +12,11 @@ export const outlinedButton = `${button} border border-outline text-primary hove
 export const panel = 'rounded-3xl p-6';
 export const card = `${panel} bg-surface shadow-sm ring-1 ring-outline-variant/60`;
 
-export const field =
-  'h-14 w-full rounded-lg border border-outline bg-transparent px-4 text-base text-on-surface ' +
+const fieldBase =
+  'w-full rounded-lg border border-outline bg-transparent px-4 text-base text-on-surface ' +
   'placeholder:text-on-surface-variant focus:border-2 focus:border-primary focus:outline-none';
+export const field = `${fieldBase} h-14`;
+/** The same field at button height, for a field and a button on one line. */
+export const compactField = `${fieldBase} h-10`;
 
 export const pageTitle = 'text-3xl font-normal tracking-tight sm:text-4xl';
