@@ -75,6 +75,14 @@ describe('first Clerk login', () => {
   });
 });
 
+describe('app ticket', () => {
+  it('signs the same login in on the app, and needs a login', async () => {
+    const ticket = await request('/api/app-ticket', 'passenger', { method: 'POST' });
+    expect(await ticket.json()).toEqual({ ticket: 'ticket_for_passenger' });
+    expect((await request('/api/app-ticket', undefined, { method: 'POST' })).status).toBe(401);
+  });
+});
+
 describe('roles', () => {
   // 200 means the role check let the request through.
   it.each([

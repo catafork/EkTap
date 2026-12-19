@@ -11,7 +11,12 @@ export type Login = {
   clerkId: string;
   /** Their verified email, or null. Asked for only the first time they are seen. */
   email(): Promise<string | null>;
+  /** A one-time ticket that signs the same login in on the EkTap app. */
+  appTicket(): Promise<string>;
 };
+
+/** How long an app sign-in ticket lasts: long enough to tap Open EkTap. */
+const APP_TICKET_SECONDS = 120;
 
 /** The login a token belongs to, or null when the token is no good. */
 export type VerifyToken = (token: string) => Promise<Login | null>;
@@ -28,6 +33,13 @@ export function clerkTokenVerifier(secretKey: string): VerifyToken {
         return primaryEmailAddress?.verification?.status === 'verified'
           ? primaryEmailAddress.emailAddress
           : null;
+      },
+      async appTicket() {
+        const { token: ticket } = await clerk.signInTokens.createSignInToken({
+          userId: claims.sub,
+          expiresInSeconds: APP_TICKET_SECONDS,
+        });
+        return ticket;
       },
     };
   };
@@ -83,6 +95,7 @@ export function authenticate(db: Db, verifyToken: VerifyToken): RequestHandler {
       res.status(401).json({ error: 'NOT_SIGNED_IN' });
       return;
     }
+    res.locals.login = login;
     res.locals.user = await profileOf(db, login);
     next();
   };

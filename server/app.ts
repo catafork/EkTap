@@ -2,7 +2,7 @@ import { eq, sql } from 'drizzle-orm';
 import express from 'express';
 import { isRole } from '../shared/roles.js';
 import { authenticate, requireRole } from './auth.js';
-import type { VerifyToken } from './auth.js';
+import type { Login, VerifyToken } from './auth.js';
 import type { Db } from './db/client.js';
 import { profiles } from './db/schema.js';
 import { adminRouter } from './admin.js';
@@ -26,6 +26,11 @@ export function createApp(db: Db, verifyToken: VerifyToken) {
 
   app.get('/api/me', signedIn, (_req, res) => {
     res.json(res.locals.user);
+  });
+
+  // The website hands the passenger's login to the EkTap app with this.
+  app.post('/api/app-ticket', signedIn, async (_req, res) => {
+    res.json({ ticket: await (res.locals.login as Login).appTicket() });
   });
 
   // Everything under these three paths needs the matching role.

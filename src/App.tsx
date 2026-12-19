@@ -16,6 +16,9 @@ const Login = lazy(async () => ({
 const SignUpPage = lazy(async () => ({
   default: (await import('./pages/Login')).SignUpPage,
 }));
+const AppSignIn = lazy(async () => ({
+  default: (await import('./pages/AppSignIn')).AppSignIn,
+}));
 const Welcome = lazy(async () => ({
   default: (await import('./pages/Login')).Welcome,
 }));
@@ -60,6 +63,7 @@ export function App() {
             <Route path="/login/*" element={<Login />} />
             <Route path="/signup/*" element={<SignUpPage />} />
             <Route path="/welcome" element={<Welcome />} />
+            <Route path="/app-sign-in" element={<AppSignIn />} />
             <Route path="*" element={<h1 className={pageTitle}>Not found</h1>} />
           </Routes>
         </Suspense>

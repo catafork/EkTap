@@ -13,7 +13,13 @@ import { createTestDb } from './db/testDb.js';
 /** Fake logins: a token is a name, e.g. "admin", and a known name has that demo login's email. */
 export function fakeLogins(emails: Record<string, string | null>): VerifyToken {
   return async (token) =>
-    token in emails ? { clerkId: `user_${token}`, email: async () => emails[token] } : null;
+    token in emails
+      ? {
+          clerkId: `user_${token}`,
+          email: async () => emails[token],
+          appTicket: async () => `ticket_for_${token}`,
+        }
+      : null;
 }
 
 type RequestOptions = RequestInit & { token?: string };
