@@ -119,7 +119,7 @@ function TopUp({
   }
 
   if (walletCard.blocked) {
-    return <p className="text-sm text-on-surface-variant">{ERRORS.CARD_BLOCKED}</p>;
+    return <p className="text-sm text-muted-foreground">{ERRORS.CARD_BLOCKED}</p>;
   }
   return (
     <div className="space-y-3">
@@ -157,7 +157,7 @@ function TopUp({
           Top up
         </button>
       </form>
-      <p role="status" className="text-sm text-on-surface-variant">
+      <p role="status" className="text-sm text-muted-foreground">
         {message}
       </p>
     </div>
@@ -190,7 +190,7 @@ function LinkCard({ onDone, first }: { onDone: () => Promise<void>; first: boole
         <h2 className="text-xl font-medium">
           {first ? 'Add your EkTap card' : 'Use a different card'}
         </h2>
-        <p className="mt-1 text-on-surface-variant">
+        <p className="mt-1 text-muted-foreground">
           {first
             ? 'Easiest: tap any NFC card on your phone in the EkTap app. Or type its number here.'
             : 'One card per account: a new card replaces this one, which keeps its balance.'}
@@ -213,7 +213,7 @@ function LinkCard({ onDone, first }: { onDone: () => Promise<void>; first: boole
           Add card
         </button>
       </div>
-      <p role="status" className="text-sm text-error">
+      <p role="status" className="text-sm text-destructive">
         {message}
       </p>
     </form>
@@ -227,7 +227,7 @@ export function Wallet() {
     return failed ? (
       <p role="alert">Could not load your wallet. Check your connection and reload.</p>
     ) : (
-      <p className="text-on-surface-variant">Loading…</p>
+      <p className="text-muted-foreground">Loading…</p>
     );
   }
 
@@ -239,19 +239,19 @@ export function Wallet() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className={pageTitle}>Wallet</h1>
-          <p className="mt-1 text-on-surface-variant">
+          <p className="mt-1 text-muted-foreground">
             Top up here, then tap your card on the conductor’s phone when you ride.
           </p>
         </div>
         {data.cards.length > 1 && (
           <p className="text-right">
-            <span className="block text-sm text-on-surface-variant">All cards</span>
+            <span className="block text-sm text-muted-foreground">All cards</span>
             <span className="text-3xl font-medium">{rupees(total)}</span>
           </p>
         )}
       </div>
 
-      <p className="rounded-2xl bg-warning-container px-5 py-3 text-sm text-on-surface">
+      <p className="rounded-2xl bg-warning text-warning-foreground px-5 py-3 text-sm text-foreground">
         Demo mode: top-ups add balance without a real payment.
       </p>
 
@@ -288,16 +288,16 @@ export function Wallet() {
           <section className={card}>
             <h2 className="text-xl font-medium">Recent trips</h2>
             {data.trips.length === 0 ? (
-              <p className="mt-4 text-on-surface-variant">
+              <p className="mt-4 text-muted-foreground">
                 No trips yet. Tap your card on the conductor’s phone when you board.
               </p>
             ) : (
-              <ul className="mt-4 divide-y divide-outline-variant/60">
+              <ul className="mt-4 divide-y divide-border/60">
                 {data.trips.map((trip) => (
                   <li key={trip.id} className="flex items-center justify-between gap-4 py-3">
                     <span>
                       <span className="block font-medium">{trip.routeName}</span>
-                      <span className="block text-sm text-on-surface-variant">
+                      <span className="block text-sm text-muted-foreground">
                         {dateTime(trip.startedAt)} · {trip.operatorName} · {km(trip.distanceMetres)}
                         {data.cards.length > 1 &&
                           ` · ${cardNumber(numberOf.get(trip.cardId) ?? '')}`}
@@ -307,7 +307,7 @@ export function Wallet() {
                       <span className="block font-medium">
                         {trip.farePaisa === null ? '—' : `− ${rupees(trip.farePaisa)}`}
                       </span>
-                      <span className="block text-sm text-on-surface-variant">
+                      <span className="block text-sm text-muted-foreground">
                         {TRIP_STATUS[trip.status] ?? trip.status}
                       </span>
                     </span>
@@ -319,12 +319,12 @@ export function Wallet() {
           <section className={card}>
             <h2 className="text-xl font-medium">Top-ups</h2>
             {data.topUps.length === 0 ? (
-              <p className="mt-4 text-on-surface-variant">No top-ups yet.</p>
+              <p className="mt-4 text-muted-foreground">No top-ups yet.</p>
             ) : (
-              <ul className="mt-4 divide-y divide-outline-variant/60">
+              <ul className="mt-4 divide-y divide-border/60">
                 {data.topUps.map((topUp, index) => (
                   <li key={index} className="flex justify-between gap-4 py-3">
-                    <span className="text-sm text-on-surface-variant">{dateTime(topUp.at)}</span>
+                    <span className="text-sm text-muted-foreground">{dateTime(topUp.at)}</span>
                     <span className="font-medium text-success">+ {rupees(topUp.amountPaisa)}</span>
                   </li>
                 ))}

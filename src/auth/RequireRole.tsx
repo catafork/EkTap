@@ -6,7 +6,7 @@ import { fetchRole } from './supabase';
 
 type State = { status: 'LOADING' } | { status: 'FAILED' } | { status: 'LOADED'; role: Role | null };
 
-const ALERT = 'rounded-2xl bg-error-container px-5 py-4 text-on-surface';
+const ALERT = 'rounded-2xl bg-destructive/10 px-5 py-4 text-foreground';
 
 /** Shows its children to one role. The server checks the role again on every request. */
 export function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
@@ -19,7 +19,7 @@ export function RequireRole({ role, children }: { role: Role; children: ReactNod
     );
   }, []);
 
-  if (state.status === 'LOADING') return <p className="text-on-surface-variant">Loading…</p>;
+  if (state.status === 'LOADING') return <p className="text-muted-foreground">Loading…</p>;
   if (state.status === 'FAILED') {
     return (
       <p role="alert" className={ALERT}>

@@ -1,22 +1,20 @@
-/** Tailwind class names shared by every page, so buttons, cards and fields look the same everywhere. */
+/** Class names shared by pages that are not yet built from shadcn components, so they match them. */
+import { buttonVariants } from '@/components/ui/button';
 
-const button =
-  'inline-flex h-10 shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-full px-6 text-sm font-medium transition ' +
-  'disabled:cursor-not-allowed disabled:opacity-40';
-
-export const filledButton = `${button} bg-primary text-on-primary shadow-sm hover:shadow-md hover:brightness-110`;
-export const tonalButton = `${button} bg-primary-container text-on-primary-container hover:brightness-95`;
-export const outlinedButton = `${button} border border-outline text-primary hover:bg-primary/8`;
+export const filledButton = buttonVariants({ size: 'lg' });
+export const tonalButton = buttonVariants({ variant: 'secondary', size: 'lg' });
+export const outlinedButton = buttonVariants({ variant: 'outline', size: 'lg' });
 
 /** A rounded panel with no colour of its own, for panels that bring their own. */
-export const panel = 'rounded-3xl p-6';
-export const card = `${panel} bg-surface shadow-sm ring-1 ring-outline-variant/60`;
+export const panel = 'rounded-2xl p-6';
+export const card = `${panel} border bg-card text-card-foreground shadow-xs`;
 
 const fieldBase =
-  'w-full rounded-lg border border-outline bg-transparent px-4 text-base text-on-surface ' +
-  'placeholder:text-on-surface-variant focus:border-2 focus:border-primary focus:outline-none';
-export const field = `${fieldBase} h-14`;
+  'w-full rounded-lg border border-input bg-transparent px-3 text-base shadow-xs transition ' +
+  'placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 ' +
+  'focus-visible:ring-ring/30 focus-visible:outline-none';
+export const field = `${fieldBase} h-11`;
 /** The same field at button height, for a field and a button on one line. */
 export const compactField = `${fieldBase} h-10`;
 
-export const pageTitle = 'text-3xl font-normal tracking-tight sm:text-4xl';
+export const pageTitle = 'text-3xl font-semibold tracking-tight sm:text-4xl';

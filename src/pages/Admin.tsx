@@ -88,7 +88,7 @@ function patch(path: string, body: unknown) {
 function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className={card}>
-      <p className="text-sm text-on-surface-variant">{label}</p>
+      <p className="text-sm text-muted-foreground">{label}</p>
       <p className="mt-1 text-3xl font-medium tabular-nums">{value}</p>
     </div>
   );
@@ -97,7 +97,7 @@ function Stat({ label, value }: { label: string; value: string }) {
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
     <label className="block space-y-1.5">
-      <span className="text-sm font-medium text-on-surface-variant">{label}</span>
+      <span className="text-sm font-medium text-muted-foreground">{label}</span>
       {children}
     </label>
   );
@@ -157,24 +157,24 @@ function CompanyCard({
           <h3 className="flex items-center gap-2 text-xl font-medium">
             {company.name}
             {company.isDemo && (
-              <span className="rounded-md bg-surface-container-high px-2 py-0.5 text-xs font-normal text-on-surface-variant">
+              <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">
                 Demo
               </span>
             )}
           </h3>
-          <p className="text-on-surface-variant">{company.ownerEmail ?? 'Owner email unknown'}</p>
+          <p className="text-muted-foreground">{company.ownerEmail ?? 'Owner email unknown'}</p>
         </div>
         <div className="text-right">
-          <p className="text-sm text-on-surface-variant">Owner’s share earned</p>
+          <p className="text-sm text-muted-foreground">Owner’s share earned</p>
           <p className="text-2xl font-medium tabular-nums">{rupees(company.earnedPaisa)}</p>
-          <p className="text-xs text-on-surface-variant">
+          <p className="text-xs text-muted-foreground">
             {rupees(company.unpaidPaisa)} not paid out
           </p>
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3">
-        <span className="rounded-2xl bg-primary-container px-4 py-2 text-on-primary-container">
+        <span className="rounded-2xl bg-accent px-4 py-2 text-accent-foreground">
           <span className="block text-xs">Conductor code</span>
           <span className="font-mono text-xl font-medium tracking-widest">
             {company.pairingCode ?? 'None'}
@@ -202,13 +202,13 @@ function CompanyCard({
       </div>
 
       <div>
-        <p className="text-sm font-medium text-on-surface-variant">Buses</p>
+        <p className="text-sm font-medium text-muted-foreground">Buses</p>
         <ul className="mt-2 flex flex-wrap gap-2">
-          {company.buses.length === 0 && <li className="text-on-surface-variant">None yet.</li>}
+          {company.buses.length === 0 && <li className="text-muted-foreground">None yet.</li>}
           {company.buses.map((bus) => (
-            <li key={bus.id} className="rounded-lg bg-surface-container-high px-3 py-1.5 text-sm">
+            <li key={bus.id} className="rounded-lg bg-muted px-3 py-1.5 text-sm">
               <span className="font-medium">{bus.id}</span>{' '}
-              <span className="text-on-surface-variant">· {bus.routeName}</span>
+              <span className="text-muted-foreground">· {bus.routeName}</span>
             </li>
           ))}
         </ul>
@@ -242,7 +242,7 @@ function CompanyCard({
           Add bus
         </button>
       </form>
-      <p role="status" className="text-sm text-on-surface-variant">
+      <p role="status" className="text-sm text-muted-foreground">
         {message}
       </p>
     </section>
@@ -271,7 +271,7 @@ function NewCompany({ reload }: { reload: () => Promise<void> }) {
     <form onSubmit={submit} className={`${card} space-y-4`}>
       <div>
         <h3 className="text-xl font-medium">Add a bus company</h3>
-        <p className="text-on-surface-variant">
+        <p className="text-muted-foreground">
           The owner creates an account on this website first. Their account becomes an owner
           account.
         </p>
@@ -307,7 +307,7 @@ function NewCompany({ reload }: { reload: () => Promise<void> }) {
         </Field>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p role="status" className="text-sm text-on-surface-variant">
+        <p role="status" className="text-sm text-muted-foreground">
           {message}
         </p>
         <button type="submit" disabled={busy} className={filledButton}>
@@ -330,7 +330,7 @@ function Cards({ cards, reload }: { cards: Overview['cards']; reload: () => Prom
 
   return (
     <section className={`${card} space-y-5`}>
-      <h2 className="text-2xl font-normal">Cards</h2>
+      <h2 className="text-2xl font-semibold tracking-tight">Cards</h2>
       <form onSubmit={issue} className="flex flex-col gap-3 sm:flex-row sm:items-end">
         <Field label="Card number (tap it on the conductor app to see it)">
           <input
@@ -358,13 +358,13 @@ function Cards({ cards, reload }: { cards: Overview['cards']; reload: () => Prom
           Issue card
         </button>
       </form>
-      <p role="status" className="text-sm text-on-surface-variant">
+      <p role="status" className="text-sm text-muted-foreground">
         {message}
       </p>
       <div className="overflow-x-auto">
         <table className="w-full text-left text-sm">
           <thead>
-            <tr className="border-b border-outline-variant text-on-surface-variant">
+            <tr className="border-b border-border text-muted-foreground">
               <th scope="col" className="py-2 pr-4 font-medium">
                 Card
               </th>
@@ -384,12 +384,12 @@ function Cards({ cards, reload }: { cards: Overview['cards']; reload: () => Prom
           </thead>
           <tbody>
             {cards.map((row) => (
-              <tr key={row.id} className="border-b border-outline-variant/50 last:border-0">
+              <tr key={row.id} className="border-b border-border/50 last:border-0">
                 <td className="py-2.5 pr-4 font-mono whitespace-nowrap">
                   {cardNumber(row.number)}
                 </td>
                 <td className="py-2.5 pr-4">{tierName(row.tier)}</td>
-                <td className="py-2.5 pr-4 text-on-surface-variant">
+                <td className="py-2.5 pr-4 text-muted-foreground">
                   {row.holderEmail ?? 'Not linked'}
                 </td>
                 <td className="py-2.5 pr-4 text-right font-medium tabular-nums">
@@ -402,7 +402,7 @@ function Cards({ cards, reload }: { cards: Overview['cards']; reload: () => Prom
                     onClick={() =>
                       void run(() => patch(`/admin/cards/${row.id}`, { blocked: !row.blocked }))
                     }
-                    className={`${outlinedButton} h-8 px-4 ${row.blocked ? 'text-error' : ''}`}
+                    className={`${outlinedButton} h-8 px-4 ${row.blocked ? 'text-destructive' : ''}`}
                   >
                     {row.blocked ? 'Blocked · Unblock' : 'Block'}
                   </button>
@@ -423,7 +423,7 @@ export function Admin() {
     return failed ? (
       <p role="alert">Could not load the admin console. Check your connection and reload.</p>
     ) : (
-      <p className="text-on-surface-variant">Loading…</p>
+      <p className="text-muted-foreground">Loading…</p>
     );
   }
 
@@ -431,7 +431,7 @@ export function Admin() {
     <div className="space-y-10">
       <div>
         <h1 className={pageTitle}>Admin</h1>
-        <p className="mt-1 text-on-surface-variant">
+        <p className="mt-1 text-muted-foreground">
           Bus companies, their buses, and passenger cards.
         </p>
       </div>
@@ -444,7 +444,7 @@ export function Admin() {
       </div>
 
       <section className="space-y-4">
-        <h2 className="text-2xl font-normal">Bus companies</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Bus companies</h2>
         {data.companies.map((company) => (
           <CompanyCard key={company.id} company={company} routes={data.routes} reload={reload} />
         ))}

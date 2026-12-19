@@ -1,54 +1,97 @@
 @import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+@import '@fontsource-variable/geist';
 
-/* Google's Material 3 baseline palette, the same one the conductor app uses. */
-@theme {
-  --font-sans:
-    'Google Sans', 'Google Sans Text', Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif;
+/* Dark mode follows the device setting. */
+@custom-variant dark (@media (prefers-color-scheme: dark));
 
-  --color-primary: #0b57d0;
-  --color-on-primary: #ffffff;
-  --color-primary-container: #d3e3fd;
-  --color-on-primary-container: #041e49;
+@theme inline {
+  --font-sans: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-heading: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  /* Not in shadcn: money in, and a heads-up. */
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-chart-1: var(--chart-1);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+}
 
-  --color-surface: #ffffff;
-  --color-surface-dim: #f8fafd;
-  --color-surface-container: #f0f4f9;
-  --color-surface-container-high: #e9eef6;
-  --color-on-surface: #1f1f1f;
-  --color-on-surface-variant: #444746;
-  --color-outline: #747775;
-  --color-outline-variant: #c4c7c5;
-
-  --color-success: #146c2e;
-  --color-success-container: #c4eed0;
-  --color-error: #b3261e;
-  --color-error-container: #f9dedc;
-  --color-warning: #7c5800;
-  --color-warning-container: #ffdf99;
+/* shadcn's neutral palette with EkTap blue as the primary colour. */
+:root {
+  --radius: 0.75rem;
+  --background: oklch(0.99 0.002 260);
+  --foreground: oklch(0.16 0.01 260);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.16 0.01 260);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.16 0.01 260);
+  --primary: oklch(0.53 0.21 262);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.96 0.008 260);
+  --secondary-foreground: oklch(0.21 0.01 260);
+  --muted: oklch(0.965 0.006 260);
+  --muted-foreground: oklch(0.5 0.015 260);
+  --accent: oklch(0.95 0.025 262);
+  --accent-foreground: oklch(0.35 0.15 262);
+  --destructive: oklch(0.58 0.22 27);
+  --border: oklch(0.92 0.006 260);
+  --input: oklch(0.9 0.008 260);
+  --ring: oklch(0.53 0.21 262);
+  --success: oklch(0.55 0.15 150);
+  --warning: oklch(0.95 0.07 90);
+  --warning-foreground: oklch(0.38 0.08 70);
+  --chart-1: oklch(0.53 0.21 262);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --color-primary: #a8c7fa;
-    --color-on-primary: #062e6f;
-    --color-primary-container: #0842a0;
-    --color-on-primary-container: #d3e3fd;
-
-    --color-surface: #131314;
-    --color-surface-dim: #131314;
-    --color-surface-container: #1e1f20;
-    --color-surface-container-high: #282a2c;
-    --color-on-surface: #e3e3e3;
-    --color-on-surface-variant: #c4c7c5;
-    --color-outline: #8e918f;
-    --color-outline-variant: #444746;
-
-    --color-success: #6dd58c;
-    --color-success-container: #0f5223;
-    --color-error: #f2b8b5;
-    --color-error-container: #8c1d18;
-    --color-warning: #fbbc04;
-    --color-warning-container: #5c4200;
+    --background: oklch(0.15 0.008 260);
+    --foreground: oklch(0.97 0.003 260);
+    --card: oklch(0.19 0.01 260);
+    --card-foreground: oklch(0.97 0.003 260);
+    --popover: oklch(0.21 0.01 260);
+    --popover-foreground: oklch(0.97 0.003 260);
+    --primary: oklch(0.68 0.16 258);
+    --primary-foreground: oklch(0.15 0.03 260);
+    --secondary: oklch(0.25 0.012 260);
+    --secondary-foreground: oklch(0.97 0.003 260);
+    --muted: oklch(0.24 0.01 260);
+    --muted-foreground: oklch(0.7 0.012 260);
+    --accent: oklch(0.27 0.05 262);
+    --accent-foreground: oklch(0.85 0.08 258);
+    --destructive: oklch(0.7 0.19 22);
+    --border: oklch(1 0 0 / 10%);
+    --input: oklch(1 0 0 / 15%);
+    --ring: oklch(0.68 0.16 258);
+    --success: oklch(0.75 0.15 150);
+    --warning: oklch(0.32 0.06 80);
+    --warning-foreground: oklch(0.92 0.08 90);
+    --chart-1: oklch(0.68 0.16 258);
   }
 }
 
@@ -56,10 +99,14 @@
   html {
     color-scheme: light dark;
   }
-  body {
-    @apply bg-surface-dim font-sans text-on-surface antialiased;
+  * {
+    @apply border-border outline-ring/50;
   }
-  :focus-visible {
-    @apply outline-2 outline-offset-2 outline-primary;
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+  button:not(:disabled),
+  [role='button']:not(:disabled) {
+    cursor: pointer;
   }
 }

@@ -32,7 +32,7 @@ export function Reader() {
     <div className="space-y-10">
       <div className="max-w-3xl space-y-3">
         <h1 className={pageTitle}>Conductor app</h1>
-        <p className="text-lg text-on-surface-variant">
+        <p className="text-lg text-muted-foreground">
           Fares are taken on the conductor’s or driver’s Android phone with the EkTap Conductor app.
           Passengers tap their EkTap card on it to start and stop a ride.
         </p>
@@ -60,15 +60,15 @@ export function Reader() {
       </section>
 
       <section className="space-y-4">
-        <h2 className="text-2xl font-normal">Set up a phone</h2>
+        <h2 className="text-2xl font-semibold tracking-tight">Set up a phone</h2>
         <ol className="grid gap-4 md:grid-cols-3">
           {SETUP.map(([title, text], index) => (
             <li key={title} className={card}>
-              <span className="flex size-10 items-center justify-center rounded-full bg-primary-container font-medium text-on-primary-container">
+              <span className="flex size-10 items-center justify-center rounded-full bg-accent font-medium text-accent-foreground">
                 {index + 1}
               </span>
               <h3 className="mt-4 text-lg font-medium">{title}</h3>
-              <p className="mt-1 text-on-surface-variant">{text}</p>
+              <p className="mt-1 text-muted-foreground">{text}</p>
             </li>
           ))}
         </ol>
@@ -78,7 +78,7 @@ export function Reader() {
         {FEATURES.map(([title, text]) => (
           <div key={title}>
             <h3 className="font-medium">{title}</h3>
-            <p className="mt-1 text-on-surface-variant">{text}</p>
+            <p className="mt-1 text-muted-foreground">{text}</p>
           </div>
         ))}
       </section>
@@ -87,7 +87,7 @@ export function Reader() {
         <Link to="/owner" className={filledButton}>
           Find your conductor code
         </Link>
-        <span className="text-on-surface-variant">Bus owners: sign in to see it.</span>
+        <span className="text-muted-foreground">Bus owners: sign in to see it.</span>
       </div>
     </div>
   );
