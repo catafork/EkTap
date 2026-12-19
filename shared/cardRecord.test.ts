@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { utf8ByteLength } from './bytes';
-import type { CardRecord } from './cardRecord';
+import { utf8ByteLength } from './bytes.js';
+import type { CardRecord } from './cardRecord.js';
 import {
   CARD_ID_MAX_LENGTH,
   DEVICE_ID_MAX_LENGTH,
@@ -17,8 +17,8 @@ import {
   parse,
   serialize,
   serializeUnsigned,
-} from './cardRecord';
-import { NOW, PLACEHOLDER_SIGNATURE, YEAR_SECONDS, card, trip } from './testCards';
+} from './cardRecord.js';
+import { NOW, PLACEHOLDER_SIGNATURE, YEAR_SECONDS, card, trip } from './testCards.js';
 
 /** Every string at its limit and every number at a realistic maximum. */
 function largestPossibleCard(): CardRecord {

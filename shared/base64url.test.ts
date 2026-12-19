@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fromBase64Url, isBase64Url, toBase64Url } from './base64url';
+import { fromBase64Url, isBase64Url, toBase64Url } from './base64url.js';
 
 describe('base64url', () => {
   it('encodes without padding and without + or /', () => {

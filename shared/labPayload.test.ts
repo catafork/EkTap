@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { utf8ByteLength } from './bytes';
-import { LAB_PAYLOAD_BYTES, buildLabPayload } from './labPayload';
+import { utf8ByteLength } from './bytes.js';
+import { LAB_PAYLOAD_BYTES, buildLabPayload } from './labPayload.js';
 
 describe('buildLabPayload', () => {
   it('is exactly LAB_PAYLOAD_BYTES bytes', () => {

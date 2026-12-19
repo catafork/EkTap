@@ -2,9 +2,9 @@
  * Builders used by the shared test suites. Pure, and imported only by tests.
  */
 
-import type { CardRecord, OpenTrip } from './cardRecord';
-import { CARD_RECORD_VERSION } from './cardRecord';
-import type { CardGuard } from './transitions';
+import type { CardRecord, OpenTrip } from './cardRecord.js';
+import { CARD_RECORD_VERSION } from './cardRecord.js';
+import type { CardGuard } from './transitions.js';
 
 /** An ECDSA P-256 signature is 64 bytes, which is 86 base64url characters. */
 export const SIGNATURE_LENGTH = 86;

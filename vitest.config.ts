@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     environment: 'node',
+    // Starting the in-memory Postgres takes seconds, more on a busy machine.
+    hookTimeout: 60_000,
     include: ['shared/**/*.test.ts', 'server/**/*.test.ts', 'src/**/*.test.tsx'],
     coverage: {
       provider: 'v8',

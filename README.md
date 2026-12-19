@@ -7,8 +7,13 @@ NFC transit cards. Web app: React client, Express API, one repo.
 ```powershell
 npm install
 Copy-Item .env.example .env
+# fill in .env, then:
+npm run db:migrate
+npm run db:seed
 npm run dev
 ```
+
+`.env.example` says where in Supabase to find each value.
 
 `npm run dev` starts both halves: the Vite client on
 <http://localhost:5173> and the Express API on <http://localhost:3001>.
@@ -34,6 +39,9 @@ Invoke-RestMethod http://localhost:5173/api/health
 | `npm run test:watch` | Vitest, watching |
 | `npm run build` | Production build into `dist/`, service worker included |
 | `npm run preview` | Serves `dist/` with the real service worker |
+| `npm run db:generate` | Writes a migration from changes to `server/db/schema.ts` |
+| `npm run db:migrate` | Applies new migrations to `DATABASE_URL` |
+| `npm run db:seed` | Creates the demo logins and demo data. Safe to run again. |
 
 ## Layout
 
@@ -78,6 +86,40 @@ ES2022 library, so `shared/` can be type-checked with neither the DOM nor Node
 types loaded. The client project excludes that file, because there `lib.dom`
 supplies the real ones.
 
+## Data
+
+Postgres on Supabase, through Drizzle. The schema is `server/db/schema.ts`.
+
+Every table has row level security on and no policies, so the browser key can
+read nothing. All access goes through Express. A new table needs
+`.enableRLS()`; a test fails without it.
+
+`postTransaction` in `server/ledger.ts` is the only code that writes ledger
+entries. Entries are signed paisa that sum to zero, each posting has an
+idempotency key, and a trigger rejects any update or delete. Fix a mistake with
+`reverseTransaction`.
+
+Tests run against PGlite, an in-memory Postgres, with the real migrations.
+
+## Login
+
+Supabase Auth, email and password. Express verifies the token and reads the
+role from `profiles` on every request. Each role opens one area:
+
+| Role | Page | API |
+| --- | --- | --- |
+| `PASSENGER` | `/wallet` | `/api/wallet` |
+| `OWNER` | `/owner` | `/api/owner` |
+| `ADMIN` | `/admin` | `/api/admin` |
+
+A new user is a `PASSENGER`. An admin changes that with
+`PATCH /api/admin/profiles/:id` and a body of `{ "role": "OWNER" }`.
+
+The seed creates `tempo.owner@ektap.test`, `koshi.owner@ektap.test`,
+`passenger@ektap.test` and `admin@ektap.test`, with the passwords in `.env`.
+
+`/reader` has no login, and never loads the login code.
+
 ## Routes
 
 `/`, `/reader`, `/wallet`, `/owner`, `/admin` are empty placeholders.
@@ -107,13 +149,13 @@ and the write will fail on it.
 
 ## Not yet wired
 
-Supabase, Drizzle and Dexie are in the plan but not installed. There is
-no data model yet, and an empty schema or an unused client would be dead
-code. They land with the first feature that needs them.
+Dexie is in the plan but not installed. It lands with the first feature that
+needs it.
 
 ## Deploy
 
 Vercel. `vercel.json` sends `/api/*` to the Express app in `api/` and
 every other path to the SPA. Set the `.env` values as Vercel environment
-variables; `CARD_SIGNING_PRIVATE_KEY` is server-only and must never get a
+variables, except `SUPABASE_SECRET_KEY` and the `DEMO_` passwords, which only
+the seed script uses. `CARD_SIGNING_PRIVATE_KEY` is server-only and must never get a
 `VITE_` prefix.

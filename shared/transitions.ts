@@ -6,13 +6,13 @@
  * reader spot a rolled-back copy of a card.
  */
 
-import type { CardRecord, EpochSeconds, OpenTrip, UnsignedCardRecord } from './cardRecord';
-import { effectiveTier } from './cardRecord';
-import type { Point } from './distance';
-import { roundCoordinate, tripDistanceMetres } from './distance';
-import type { FareTable } from './fares';
-import { groupFarePaisa, maxGroupFarePaisa } from './fares';
-import { rupeesToPaisa } from './money';
+import type { CardRecord, EpochSeconds, OpenTrip, UnsignedCardRecord } from './cardRecord.js';
+import { effectiveTier } from './cardRecord.js';
+import type { Point } from './distance.js';
+import { roundCoordinate, tripDistanceMetres } from './distance.js';
+import type { FareTable } from './fares.js';
+import { groupFarePaisa, maxGroupFarePaisa } from './fares.js';
+import { rupeesToPaisa } from './money.js';
 
 /** A card may not hold more than Rs 2,000. */
 export const BALANCE_CAP_PAISA = rupeesToPaisa(2000);

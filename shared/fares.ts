@@ -3,9 +3,9 @@
  * All amounts are integer paisa.
  */
 
-import type { Tier } from './cardRecord';
-import { roundToNearestRupee, rupeesToPaisa } from './money';
-import type { EpochSeconds } from './cardRecord';
+import type { Tier } from './cardRecord.js';
+import { roundToNearestRupee, rupeesToPaisa } from './money.js';
+import type { EpochSeconds } from './cardRecord.js';
 
 export type FareSlab = {
   /** Upper bound of this slab in kilometres, inclusive. */

@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { NavLink, Route, Routes } from 'react-router';
 import { Home } from './pages/Home';
 import { Reader } from './pages/Reader';
@@ -6,6 +7,12 @@ import { Owner } from './pages/Owner';
 import { Admin } from './pages/Admin';
 import { Lab } from './pages/Lab';
 
+// Loaded on demand so that /reader never runs the login code.
+const Login = lazy(async () => ({ default: (await import('./pages/Login')).Login }));
+const RequireRole = lazy(async () => ({
+  default: (await import('./auth/RequireRole')).RequireRole,
+}));
+
 const ROUTES = [
   { path: '/', label: 'Home' },
   { path: '/reader', label: 'Reader' },
@@ -13,6 +20,7 @@ const ROUTES = [
   { path: '/owner', label: 'Owner' },
   { path: '/admin', label: 'Admin' },
   { path: '/lab', label: 'Lab' },
+  { path: '/login', label: 'Log in' },
 ];
 
 export function App() {
@@ -32,15 +40,39 @@ export function App() {
         </nav>
       </header>
       <main>
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route path="/reader" element={<Reader />} />
-          <Route path="/wallet" element={<Wallet />} />
-          <Route path="/owner" element={<Owner />} />
-          <Route path="/admin" element={<Admin />} />
-          <Route path="/lab" element={<Lab />} />
-          <Route path="*" element={<h1>Not found</h1>} />
-        </Routes>
+        <Suspense fallback={<p>Loading…</p>}>
+          <Routes>
+            <Route path="/" element={<Home />} />
+            <Route path="/reader" element={<Reader />} />
+            <Route
+              path="/wallet"
+              element={
+                <RequireRole role="PASSENGER">
+                  <Wallet />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/owner"
+              element={
+                <RequireRole role="OWNER">
+                  <Owner />
+                </RequireRole>
+              }
+            />
+            <Route
+              path="/admin"
+              element={
+                <RequireRole role="ADMIN">
+                  <Admin />
+                </RequireRole>
+              }
+            />
+            <Route path="/lab" element={<Lab />} />
+            <Route path="/login" element={<Login />} />
+            <Route path="*" element={<h1>Not found</h1>} />
+          </Routes>
+        </Suspense>
       </main>
     </>
   );

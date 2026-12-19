@@ -2,8 +2,8 @@
   "compilerOptions": {
     "target": "ES2022",
     "lib": ["ES2023"],
-    "module": "ESNext",
-    "moduleResolution": "bundler",
+    "module": "NodeNext",
+    "moduleResolution": "nodenext",
     "allowImportingTsExtensions": true,
     "types": ["node"],
     "strict": true,
@@ -15,5 +15,5 @@
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["server", "api", "vite.config.ts", "vitest.config.ts"]
+  "include": ["server", "api", "vite.config.ts", "vitest.config.ts", "drizzle.config.ts"]
 }

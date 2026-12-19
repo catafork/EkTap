@@ -9,9 +9,9 @@
  * The private key never belongs in client code.
  */
 
-import { fromBase64Url, toBase64Url } from './base64url';
-import { serializeUnsigned } from './cardRecord';
-import type { CardRecord, UnsignedCardRecord } from './cardRecord';
+import { fromBase64Url, toBase64Url } from './base64url.js';
+import { serializeUnsigned } from './cardRecord.js';
+import type { CardRecord, UnsignedCardRecord } from './cardRecord.js';
 
 const KEY_ALGORITHM = { name: 'ECDSA', namedCurve: 'P-256' };
 const SIGN_ALGORITHM = { name: 'ECDSA', hash: 'SHA-256' };

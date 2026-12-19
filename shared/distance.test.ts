@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GpsFix } from './distance';
+import type { GpsFix } from './distance.js';
 import {
   MAX_FIX_ACCURACY_METRES,
   STRAIGHT_LINE_ROAD_FACTOR,
@@ -8,8 +8,8 @@ import {
   roundCoordinate,
   straightLineMetres,
   tripDistanceMetres,
-} from './distance';
-import { NOW } from './testCards';
+} from './distance.js';
+import { NOW } from './testCards.js';
 
 /** A degree of latitude is about this many metres anywhere on the globe. */
 const METRES_PER_DEGREE_LATITUDE = 111_194.9;

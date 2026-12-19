@@ -2,7 +2,7 @@
  * Fixed-size JSON payload used by /lab to test NFC tag write/read round trips.
  */
 
-import { utf8ByteLength } from './bytes';
+import { utf8ByteLength } from './bytes.js';
 
 /** Exact UTF-8 byte length of every payload buildLabPayload returns. */
 export const LAB_PAYLOAD_BYTES = 350;

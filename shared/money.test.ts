@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { PAISA_PER_RUPEE, roundToNearestRupee, rupeesToPaisa } from './money';
+import { PAISA_PER_RUPEE, roundToNearestRupee, rupeesToPaisa } from './money.js';
 
 describe('rupeesToPaisa', () => {
   it('converts whole rupees', () => {

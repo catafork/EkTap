@@ -18,8 +18,8 @@
  *   la latitude   ln longitude
  */
 
-import { isBase64Url } from './base64url';
-import { utf8ByteLength } from './bytes';
+import { isBase64Url } from './base64url.js';
+import { utf8ByteLength } from './bytes.js';
 
 export const CARD_RECORD_VERSION = 1;
 

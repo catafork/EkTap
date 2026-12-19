@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { FareTable } from './fares';
+import type { FareTable } from './fares.js';
 import {
   FARE_TABLES,
   KATHMANDU_VALLEY_DIESEL_PETROL,
@@ -11,9 +11,9 @@ import {
   maxBaseFarePaisa,
   maxGroupFarePaisa,
   passengerFarePaisa,
-} from './fares';
-import { rupeesToPaisa } from './money';
-import { TIERS } from './cardRecord';
+} from './fares.js';
+import { rupeesToPaisa } from './money.js';
+import { TIERS } from './cardRecord.js';
 
 const table = KATHMANDU_VALLEY_DIESEL_PETROL;
 

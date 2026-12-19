@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { utf8ByteLength } from './bytes';
+import { utf8ByteLength } from './bytes.js';
 
 describe('utf8ByteLength', () => {
   it('counts ascii as one byte each', () => {

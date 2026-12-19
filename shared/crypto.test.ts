@@ -1,12 +1,12 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { isBase64Url } from './base64url';
+import { isBase64Url } from './base64url.js';
 import {
   MAX_CARD_RECORD_BYTES,
   cardRecordByteSize,
   serialize,
   serializeUnsigned,
-} from './cardRecord';
-import type { CardRecord } from './cardRecord';
+} from './cardRecord.js';
+import type { CardRecord } from './cardRecord.js';
 import {
   cardSigningInput,
   exportPublicKey,
@@ -14,8 +14,8 @@ import {
   importPublicKey,
   signCardRecord,
   verifyCardRecord,
-} from './crypto';
-import { SIGNATURE_LENGTH, card, trip } from './testCards';
+} from './crypto.js';
+import { SIGNATURE_LENGTH, card, trip } from './testCards.js';
 
 const TAG_A = '04:a2:b3:c4:d5:e6:f7';
 const TAG_B = '04:11:22:33:44:55:66';

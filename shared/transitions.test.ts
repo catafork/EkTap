@@ -1,16 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import type { CardRecord, UnsignedCardRecord } from './cardRecord';
-import { MAX_CARD_RECORD_BYTES, cardRecordByteSize } from './cardRecord';
-import { KATHMANDU_VALLEY_DIESEL_PETROL, groupFarePaisa, maxGroupFarePaisa } from './fares';
-import { NOW, PLACEHOLDER_SIGNATURE, YEAR_SECONDS, allow, card, trip } from './testCards';
+import type { CardRecord, UnsignedCardRecord } from './cardRecord.js';
+import { MAX_CARD_RECORD_BYTES, cardRecordByteSize } from './cardRecord.js';
+import { KATHMANDU_VALLEY_DIESEL_PETROL, groupFarePaisa, maxGroupFarePaisa } from './fares.js';
+import { NOW, PLACEHOLDER_SIGNATURE, YEAR_SECONDS, allow, card, trip } from './testCards.js';
 import {
   BALANCE_CAP_PAISA,
   applyTopUp,
   guardFailure,
   tapIn,
   tapOut,
-} from './transitions';
-import type { TapInInput, TapOutInput, TopUpInput } from './transitions';
+} from './transitions.js';
+import type { TapInInput, TapOutInput, TopUpInput } from './transitions.js';
 
 const table = KATHMANDU_VALLEY_DIESEL_PETROL;
 const BUS_A = 'BA-2-KHA-1234';
