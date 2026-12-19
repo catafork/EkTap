@@ -7,6 +7,7 @@ import type { Role } from '../../shared/roles';
 import { supabase } from '@/auth/supabase';
 import { useAccount } from '@/auth/useRole';
 import { DialogWindow } from '@/components/kit';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { cn } from '@/lib/utils';
 import { Logo } from '@/Logo';
 
@@ -131,12 +132,15 @@ export function AreaLayout({ name, links }: { name: string; links: AreaLink[] })
   return (
     <div className="lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)]">
       <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r px-3 pb-6 lg:flex">
-        <div className="flex h-18 shrink-0 items-center justify-between pl-2">
+        <div className="flex h-18 shrink-0 items-center justify-between gap-2 pl-2">
           <Link to="/" className="flex items-center gap-2.5 font-display text-xl font-bold">
             <Logo className="size-8" />
             EkTap
           </Link>
-          <AccountMenu />
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <AccountMenu />
+          </div>
         </div>
         <nav aria-label={name}>
           <SideLinks links={links} />
@@ -149,7 +153,10 @@ export function AreaLayout({ name, links }: { name: string; links: AreaLink[] })
             <Logo className="size-7" />
             EkTap
           </Link>
-          <AccountMenu />
+          <div className="flex items-center gap-1">
+            <ThemeToggle />
+            <AccountMenu />
+          </div>
         </header>
         <main className="mx-auto max-w-5xl space-y-8 px-4 pt-2 pb-32 sm:px-8 lg:py-10">
           <Outlet />
