@@ -51,7 +51,7 @@ data class TopUp(val cardId: String, val amountPaisa: Long, val at: String)
 data class LinkCardRequest(val number: String)
 
 @Serializable
-data class LinkedCard(val id: String, val number: String)
+data class LinkedCard(val id: String, val number: String, val replacedOldCard: Boolean = false)
 
 @Serializable
 data class TopUpRequest(val cardId: String, val amountPaisa: Long, val requestId: String)

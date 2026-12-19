@@ -37,7 +37,6 @@ const QUICK_AMOUNTS = [100, 200, 500, 1000];
 const ERRORS: Record<string, string> = {
   BAD_CARD_NUMBER:
     'That does not look like a card number. It is the letters and digits printed on the card.',
-  UNKNOWN_CARD: 'No EkTap card has that number. Check it and try again.',
   CARD_TAKEN: 'That card is already linked to another account.',
   CARD_BLOCKED: 'This card is blocked, so it cannot be topped up.',
   BAD_TOP_UP: 'Enter an amount between the minimum and maximum top-up.',
@@ -189,11 +188,12 @@ function LinkCard({ onDone, first }: { onDone: () => Promise<void>; first: boole
     <form onSubmit={submit} className={`${card} space-y-4`}>
       <div>
         <h2 className="text-xl font-medium">
-          {first ? 'Add your EkTap card' : 'Add another card'}
+          {first ? 'Add your EkTap card' : 'Use a different card'}
         </h2>
         <p className="mt-1 text-on-surface-variant">
-          Type the number printed on the back of the card. The conductor’s phone also shows it when
-          you tap.
+          {first
+            ? 'Easiest: tap any NFC card on your phone in the EkTap app. Or type its number here.'
+            : 'One card per account: a new card replaces this one, which keeps its balance.'}
         </p>
       </div>
       <div className="flex flex-col gap-3 sm:flex-row">

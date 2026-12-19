@@ -2,14 +2,15 @@
  * The passenger's wallet, under /api/wallet (app.ts lets in PASSENGERs only).
  *
  *   GET  /api/wallet           the passenger's cards with balances, recent trips and top-ups
- *   POST /api/wallet/cards     link a card by the number printed on it
+ *   POST /api/wallet/cards     link a card by its number (the chip's id, read by a tap or typed)
  *   POST /api/wallet/topups    add money to one of the passenger's cards
  *
  * Top-ups are demo money for now: they come from EXTERNAL_CASH with no payment
  * behind them. A payment gateway replaces that one posting later.
  */
 
-import { and, desc, eq, gt, inArray } from 'drizzle-orm';
+import { randomBytes } from 'node:crypto';
+import { and, desc, eq, gt, inArray, ne } from 'drizzle-orm';
 import { Router } from 'express';
 import { effectiveTier } from '../shared/cardRecord.js';
 import { rupeesToPaisa } from '../shared/money.js';
@@ -17,6 +18,9 @@ import { cardBalances } from './accounts.js';
 import type { Db } from './db/client.js';
 import { cards, ledgerEntries, ledgerTransactions, operators, routes, trips } from './db/schema.js';
 import { postTransaction } from './ledger.js';
+
+/** A regular card never needs renewing. */
+export const REGULAR_TIER_EXPIRY = new Date(Date.UTC(2100, 0, 1));
 
 export const WALLET_TOPUP_MIN_PAISA = rupeesToPaisa(10);
 export const WALLET_TOPUP_MAX_PAISA = rupeesToPaisa(5000);
@@ -105,6 +109,11 @@ export function walletRouter(db: Db): Router {
     });
   });
 
+  /**
+   * Links a card to this account. Any NFC card works: a number nobody has seen
+   * yet becomes a new regular card. One card per account: linking another card
+   * unlinks the old one, which keeps its balance.
+   */
   router.post('/cards', async (req, res) => {
     const userId: string = res.locals.user.id;
     const number = normalizeCardNumber(req.body?.number);
@@ -112,17 +121,30 @@ export function walletRouter(db: Db): Router {
       res.status(400).json({ error: 'BAD_CARD_NUMBER' });
       return;
     }
+    await db
+      .insert(cards)
+      .values({
+        id: randomBytes(12).toString('base64url'),
+        tagSerial: number,
+        tier: 'REGULAR',
+        tierExpiry: REGULAR_TIER_EXPIRY,
+      })
+      .onConflictDoNothing();
     const [card] = await db.select().from(cards).where(eq(cards.tagSerial, number));
-    if (card === undefined) {
-      res.status(404).json({ error: 'UNKNOWN_CARD' });
-      return;
-    }
     if (card.holderId !== null && card.holderId !== userId) {
       res.status(409).json({ error: 'CARD_TAKEN' });
       return;
     }
-    await db.update(cards).set({ holderId: userId }).where(eq(cards.id, card.id));
-    res.json({ id: card.id, number: card.tagSerial });
+    const unlinked = await db.transaction(async (tx) => {
+      const old = await tx
+        .update(cards)
+        .set({ holderId: null })
+        .where(and(eq(cards.holderId, userId), ne(cards.id, card.id)))
+        .returning({ id: cards.id });
+      await tx.update(cards).set({ holderId: userId }).where(eq(cards.id, card.id));
+      return old.length;
+    });
+    res.json({ id: card.id, number: card.tagSerial, replacedOldCard: unlinked > 0 });
   });
 
   router.post('/topups', async (req, res) => {

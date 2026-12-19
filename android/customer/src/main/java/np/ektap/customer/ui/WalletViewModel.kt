@@ -102,10 +102,10 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     fun submitLinkCard(number: String, onDone: () -> Unit) = viewModelScope.launch {
         _linkCard.value = FormUi(busy = true)
         try {
-            repo.linkCard(number)
+            val linked = repo.linkCard(number)
             _linkCard.value = FormUi()
             refresh().join()
-            _messages.emit("Card linked")
+            _messages.emit(linkedMessage(linked.replacedOldCard))
             onDone()
         } catch (e: Exception) {
             _linkCard.value = FormUi(error = message(e))
@@ -127,7 +127,7 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val linked = repo.linkCard(number)
             refresh().join()
-            _messages.emit("Card linked to your account")
+            _messages.emit(linkedMessage(linked.replacedOldCard))
             _tapped.value = linked.id
         } catch (e: Exception) {
             _messages.emit(message(e))
@@ -135,6 +135,10 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
             _tapBusy.value = false
         }
     }
+
+    /** One card per account: a new card takes the old one's place. */
+    private fun linkedMessage(replacedOldCard: Boolean) =
+        if (replacedOldCard) "New card linked. Your old card is off this account." else "Card linked to your account"
 
     fun closeTapped() {
         _tapped.value = null
@@ -178,7 +182,6 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         is HttpException -> when (repo.errorCode(e)) {
             "WRONG_ROLE" -> "This app is for passengers. Bus owners and admins use the website."
             "BAD_CARD_NUMBER" -> "That doesn't look like a card number."
-            "UNKNOWN_CARD" -> "This card isn't an EkTap card yet. Ask your bus company for one."
             "CARD_TAKEN" -> "This card is linked to another account."
             "CARD_BLOCKED" -> "This card is blocked. Ask EkTap for help."
             "BAD_TOP_UP" -> "Choose an amount from Rs 10 to Rs 5,000."

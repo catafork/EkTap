@@ -447,7 +447,7 @@ private fun EmptyCards(nfc: CardReader.State, busy: Boolean, onLink: () -> Unit)
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Hold your card against the back of your phone. We link it to your account, then you add money.",
+            "Hold any NFC card against the back of your phone. It becomes your EkTap card, then you add money.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
@@ -476,7 +476,7 @@ private fun TapBanner(nfc: CardReader.State, busy: Boolean) {
                 when {
                     busy -> "Linking your card…"
                     nfc == CardReader.State.OFF -> "Turn on NFC to top up by tapping your card."
-                    else -> "Tap a card on your phone to top it up."
+                    else -> "Tap your card on your phone to top it up."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),

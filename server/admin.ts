@@ -36,14 +36,12 @@ import {
   trips,
   vehicles,
 } from './db/schema.js';
-import { normalizeCardNumber } from './wallet.js';
+import { normalizeCardNumber, REGULAR_TIER_EXPIRY } from './wallet.js';
 
 /** The owner's share of each fare for a new company. The driver gets the rest. */
 const DEFAULT_OWNER_PERCENT = 70;
 /** How long a student, senior or tourist card keeps its discount when issued. */
 const CONCESSION_DAYS = 365;
-/** A regular card never needs renewing. */
-const REGULAR_TIER_EXPIRY = new Date(Date.UTC(2100, 0, 1));
 /** The most cards the admin page lists, newest first. */
 const ADMIN_CARD_LIST_LENGTH = 200;
 /** Conductor codes: no 0/O or 1/I, so they read clearly off a sticker. */

@@ -76,8 +76,27 @@ describe('wallet', () => {
     ]);
   });
 
-  it('refuses an unknown card and one that is somebody else’s', async () => {
-    expect((await link('FFFFFFFF')).status).toBe(404);
+  it('adds a card it has never seen, as a regular card', async () => {
+    const res = await link('a1b2c3d4');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ number: 'A1B2C3D4', replacedOldCard: false });
+    expect((await wallet()).cards).toMatchObject([
+      { number: 'A1B2C3D4', tier: 'REGULAR', blocked: false, balancePaisa: 0 },
+    ]);
+  });
+
+  it('keeps one card per account: a new card replaces the old link', async () => {
+    await link(REGULAR.tagSerial);
+    const res = await link('A1B2C3D4');
+    expect(await res.json()).toMatchObject({ replacedOldCard: true });
+    expect((await wallet()).cards.map((held) => held.number)).toEqual(['A1B2C3D4']);
+    const [old] = await api.db.select().from(cards).where(eq(cards.id, REGULAR.id));
+    expect(old.holderId).toBeNull();
+    // Linking the same card again changes nothing.
+    expect(await (await link('A1B2C3D4')).json()).toMatchObject({ replacedOldCard: false });
+  });
+
+  it('refuses a bad number and a card that is somebody else’s', async () => {
     expect((await link('zz')).status).toBe(400);
     const other = randomUUID();
     await api.db.insert(profiles).values({ id: other });
