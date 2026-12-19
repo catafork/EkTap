@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
                     ) { screen ->
                         when (screen) {
                             0 -> Box(Modifier.fillMaxSize())
-                            1 -> SignInScreen()
+                            1 -> SignInScreen(vm)
                             else -> HomeScreen(vm)
                         }
                     }

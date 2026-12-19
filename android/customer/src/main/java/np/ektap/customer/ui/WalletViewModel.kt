@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.clerk.api.Clerk
+import com.clerk.api.auth.HostedAuthMode
+import com.clerk.api.hostedauth.HostedAuthCancellationException
+import com.clerk.api.network.serialization.ClerkResult
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -37,6 +40,9 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _ui = MutableStateFlow(WalletUi())
     val ui: StateFlow<WalletUi> = _ui.asStateFlow()
+
+    private val _signIn = MutableStateFlow(FormUi())
+    val signIn: StateFlow<FormUi> = _signIn.asStateFlow()
 
     private val _linkCard = MutableStateFlow(FormUi())
     val linkCard: StateFlow<FormUi> = _linkCard.asStateFlow()
@@ -75,6 +81,17 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
             if (e !is SignedOutException) _ui.update { it.copy(loadError = message(e)) }
         } finally {
             _ui.update { it.copy(refreshing = false) }
+        }
+    }
+
+    /** Opens Clerk's sign-in page; once it's done, Clerk's user flow moves the app to the wallet. */
+    fun signInOnWeb(mode: HostedAuthMode) = viewModelScope.launch {
+        _signIn.value = FormUi(busy = true)
+        val result = Clerk.auth.startHostedAuth(mode)
+        _signIn.value = when {
+            result !is ClerkResult.Failure -> FormUi()
+            result.throwable is HostedAuthCancellationException -> FormUi()
+            else -> FormUi(error = "Couldn't sign in. Check your internet and try again.")
         }
     }
 
