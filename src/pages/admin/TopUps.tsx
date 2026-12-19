@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import { RefreshCw } from 'lucide-react';
 import type { AdminTopUp, CheckPendingResponse } from '../../../shared/api';
 import { post, useAction, useList, withQuery } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Cell,

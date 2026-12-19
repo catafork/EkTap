@@ -4,9 +4,9 @@ import { Link } from 'react-router';
 import { Bus, CreditCard, MapPin } from 'lucide-react';
 import type { Anomaly, AnomalyKind } from '../../../shared/api';
 import { post, useList, withQuery } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import { SeverityTag } from '@/components/severity';
-import { ActionDialog, Field, ListBody, PageHeader, Panel, Select, Tag, textOf, TextInput } from '@/components/kit';
+import { ActionDialog, Field, ListBody, PageHeader, Panel, Plate, Select, Tag, textOf, TextInput } from '@/components/kit';
 import { cardNumber, count, dateTime, rupees } from '@/format';
 
 const KINDS: Record<AnomalyKind, string> = {
@@ -17,6 +17,13 @@ const KINDS: Record<AnomalyKind, string> = {
   RIDERS_LEFT_OPEN: 'Riders left on board',
   FARE_DIFFERS: 'Phone showed another fare',
   REJECTED_TAP: 'Tap that could not be used',
+};
+
+/** What usually settles each kind, so that it stands out. The others only need a look. */
+const USUAL: Partial<Record<AnomalyKind, 'card' | 'phone'>> = {
+  CARD_IN_TWO_PLACES: 'card',
+  BALANCE_FAR_BELOW: 'card',
+  REVOKED_PHONE: 'phone',
 };
 
 const map = (lat: number, lng: number) =>
@@ -46,7 +53,7 @@ function Evidence({ anomaly }: { anomaly: Anomaly }) {
       evidence.taps.map((tap) => [
         dateTime(tap.at),
         <>
-          {tap.plate}, {tap.type === 'ON' ? 'tapped on' : 'tapped off'}{' '}
+          <Plate>{tap.plate}</Plate> {tap.type === 'ON' ? 'tapped on' : 'tapped off'}{' '}
           <a
             href={map(tap.lat, tap.lng)}
             target="_blank"
@@ -105,17 +112,19 @@ function Action({
   title,
   description,
   danger = false,
+  isUsual = false,
   onSubmit,
 }: {
   label: string;
   title: string;
   description: string;
   danger?: boolean;
+  isUsual?: boolean;
   onSubmit: (note: string) => Promise<void>;
 }) {
   return (
     <ActionDialog
-      trigger={<Button variant={danger ? 'destructive' : 'outline'}>{label}</Button>}
+      trigger={<Button variant={isUsual ? 'destructive' : 'secondary'}>{label}</Button>}
       title={title}
       description={description}
       submit={label}
@@ -155,7 +164,7 @@ function AnomalyItem({ anomaly, reload }: { anomaly: Anomaly; reload: () => Prom
         {phone && (
           <span className="flex items-center gap-1.5">
             <Bus className="size-4" />
-            {phone.driverName}, {phone.plate}
+            {phone.driverName} <Plate>{phone.plate}</Plate>
             {phone.status === 'REVOKED' && <Tag>Signed out</Tag>}
           </span>
         )}
@@ -171,6 +180,7 @@ function AnomalyItem({ anomaly, reload }: { anomaly: Anomaly; reload: () => Prom
           {card?.status === 'ACTIVE' && (
             <Action
               label="Block the card"
+              isUsual={USUAL[anomaly.kind] === 'card'}
               title={`Block ${cardNumber(card.uid)}?`}
               description="Phones refuse it after their next sync."
               danger
@@ -180,6 +190,7 @@ function AnomalyItem({ anomaly, reload }: { anomaly: Anomaly; reload: () => Prom
           {phone?.status === 'ACTIVE' && (
             <Action
               label="Sign out the phone"
+              isUsual={USUAL[anomaly.kind] === 'phone'}
               title={`Sign out ${phone.driverName}’s phone?`}
               description="It stops taking fares. Taps it made before now still arrive for 24 hours."
               danger

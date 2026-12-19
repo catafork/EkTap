@@ -4,7 +4,7 @@ import { Download } from 'lucide-react';
 import type { AdminOperator, ConcessionsResponse, ConcessionTrip } from '../../../shared/api';
 import { nepalDay } from '../../../shared/nepalTime';
 import { download, listOf, useAction, useApi, useList, useLoad, withQuery } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   Cell,
   Empty,
@@ -15,8 +15,10 @@ import {
   Notice,
   PageHeader,
   Panel,
+  Plate,
   Select,
   Stat,
+  Stats,
   Table,
   TextInput,
 } from '@/components/kit';
@@ -40,7 +42,9 @@ function RowTrips({ filters }: { filters: Filters }) {
                 </Link>
               </Cell>
               <Cell>
-                <span className="block">{trip.plate}</span>
+                <span className="md:block">
+                  <Plate>{trip.plate}</Plate>
+                </span>
                 <span className="block text-xs text-muted-foreground">{trip.routeName}</span>
               </Cell>
               <Cell className="tabular-nums">{km(trip.distanceMetres)}</Cell>
@@ -134,10 +138,10 @@ export function Concessions() {
           </Select>
         </Field>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <Stats>
         <Stat label="Discounts given" value={rupees(data.totalDiscountPaisa)} />
         <Stat label="On" value={count(trips, 'trip')} />
-      </div>
+      </Stats>
       <Panel title="By month, company and type" hint="Open a row to see the trips behind it.">
         {data.rows.length === 0 ? (
           <Empty>No discounted trips in these months.</Empty>

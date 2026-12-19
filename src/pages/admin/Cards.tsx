@@ -4,7 +4,7 @@ import { Plus } from 'lucide-react';
 import type { AdminCard, CardReplacement, UnknownCard } from '../../../shared/api';
 import { TIERS } from '../../../shared/cardRecord';
 import { post, useList, withQuery } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Cell,
@@ -12,13 +12,13 @@ import {
   ListBody,
   PageHeader,
   Panel,
+  Segmented,
   Select,
   Table,
   Tag,
-  textOf,
   TextInput,
+  textOf,
 } from '@/components/kit';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { cardNumber, dateTime, paisaFrom, rupees, tierName } from '@/format';
 
 function Register({ uid, trigger }: { uid?: string; trigger: React.ReactNode }) {
@@ -185,7 +185,14 @@ function LostCards() {
   );
 }
 
+const VIEWS = [
+  ['all', 'All cards'],
+  ['unknown', 'Not registered'],
+  ['lost', 'Lost'],
+] as const;
+
 export function Cards() {
+  const [view, setView] = useState<(typeof VIEWS)[number][0]>('all');
   return (
     <>
       <PageHeader
@@ -203,28 +210,10 @@ export function Cards() {
       >
         Open a card to top it up with cash, change its type, block it or replace it when it is lost.
       </PageHeader>
-      <Tabs defaultValue="all" className="gap-4">
-        <TabsList>
-          <TabsTrigger value="all" className="px-3">
-            All cards
-          </TabsTrigger>
-          <TabsTrigger value="unknown" className="px-3">
-            Not registered
-          </TabsTrigger>
-          <TabsTrigger value="lost" className="px-3">
-            Lost
-          </TabsTrigger>
-        </TabsList>
-        <TabsContent value="all">
-          <AllCards />
-        </TabsContent>
-        <TabsContent value="unknown">
-          <UnknownCards />
-        </TabsContent>
-        <TabsContent value="lost">
-          <LostCards />
-        </TabsContent>
-      </Tabs>
+      <Segmented label="Which cards" options={VIEWS} value={view} onChange={setView} />
+      {view === 'all' && <AllCards />}
+      {view === 'unknown' && <UnknownCards />}
+      {view === 'lost' && <LostCards />}
     </>
   );
 }

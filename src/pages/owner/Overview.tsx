@@ -12,8 +12,10 @@ import {
   Notice,
   PageHeader,
   Panel,
+  Plate,
   Select,
   Stat,
+  Stats,
   Table,
 } from '@/components/kit';
 import { count, dateTime, dayOf, rupees } from '@/format';
@@ -32,7 +34,16 @@ function hourLabel(hour: number): string {
   return `${String(hour).padStart(2, '0')}:00`;
 }
 
-function Ranking({ title, rows }: { title: string; rows: ({ id: string; name: string } & Figures)[] }) {
+function Ranking({
+  title,
+  rows,
+  isPlate = false,
+}: {
+  title: string;
+  rows: ({ id: string; name: string } & Figures)[];
+  /** The names are number plates. */
+  isPlate?: boolean;
+}) {
   return (
     <Panel title={title}>
       {rows.length === 0 ? (
@@ -41,7 +52,7 @@ function Ranking({ title, rows }: { title: string; rows: ({ id: string; name: st
         <Table head={['', 'Trips', 'Fares', 'Your share']}>
           {rows.map((row) => (
             <tr key={row.id}>
-              <Cell className="font-medium">{row.name}</Cell>
+              <Cell className="font-medium">{isPlate ? <Plate>{row.name}</Plate> : row.name}</Cell>
               <Cell className="tabular-nums">{row.trips}</Cell>
               <Cell className="tabular-nums">{rupees(row.earningsPaisa)}</Cell>
               <Cell className="font-medium tabular-nums">{rupees(row.ownerPaisa)}</Cell>
@@ -96,9 +107,7 @@ export function Overview() {
             ))}
           </Select>
         }
-      >
-        What your buses earned, from the moment a fare is charged.
-      </PageHeader>
+      />
 
       {isPending.map((operator) => (
         <Notice key={operator.id} tone="warning">
@@ -118,12 +127,12 @@ export function Overview() {
       ))}
 
       {briefing !== null && (
-        <p lang="ne" className="rounded-2xl border bg-card p-5 text-lg shadow-xs">
+        <p lang="ne" className="max-w-3xl text-xl leading-relaxed font-semibold text-balance sm:text-2xl sm:leading-relaxed">
           {briefing.text}
         </p>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <Stats>
         <Stat
           label="Your share"
           value={rupees(totals.ownerPaisa)}
@@ -140,7 +149,7 @@ export function Overview() {
           value={rupees(totals.discountPaisa)}
           note="Not part of the fares"
         />
-      </div>
+      </Stats>
 
       <div className="grid items-start gap-6 xl:grid-cols-2">
         {days > 1 && (
@@ -172,6 +181,7 @@ export function Overview() {
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <Ranking
           title="By bus"
+          isPlate
           rows={summary.byVehicle.map(({ plate, ...row }) => ({ ...row, name: plate }))}
         />
         <Ranking title="By driver" rows={summary.byDriver} />

@@ -1,7 +1,7 @@
 import { Plus } from 'lucide-react';
 import type { AdminOperator, Person } from '../../../shared/api';
 import { api, listOf, post, ShownError, useList } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Cell,

@@ -12,11 +12,13 @@ import {
   PageHeader,
   Panel,
   Stat,
+  Stats,
   Table,
   Tag,
 } from '@/components/kit';
+import { RideLine } from '@/components/RideLine';
 import { TripStatus, TripTable } from '@/components/trips';
-import { cardNumber, dateTime, km, rupees, tierName } from '@/format';
+import { cardNumber, dateTime, rupees, tierName } from '@/format';
 
 /** How often the page asks for trips that were charged since it last asked. */
 const REFRESH_MS = 8_000;
@@ -61,7 +63,7 @@ export function Trips() {
       <PageHeader
         title="Live trips"
         actions={
-          <Tag tone={problem === '' ? 'good' : 'warning'}>
+          <Tag tone={problem === '' ? 'info' : 'warning'}>
             <span className={`size-1.5 rounded-full bg-current ${problem === '' ? 'animate-pulse' : ''}`} />
             {problem === '' ? 'Live' : 'Trying again'}
           </Tag>
@@ -113,7 +115,7 @@ export function TripPage() {
       <PageHeader title={trip.route.name} actions={<TripStatus status={trip.status} />}>
         {dateTime(trip.startedAt)}, {trip.vehicle.plate}, with {trip.driver.name} of {trip.operator.name}.
       </PageHeader>
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <Stats>
         <Stat
           label="Fare paid"
           value={trip.farePaisa === null ? '—' : rupees(trip.farePaisa)}
@@ -123,7 +125,7 @@ export function TripPage() {
               : undefined
           }
         />
-        <Stat label="Distance" value={km(trip.distanceMetres)} />
+        <Stat label="Ride" value={<RideLine metres={trip.distanceMetres} />} />
         <Stat
           label="Owner"
           value={trip.ownerPaisa === null ? '—' : rupees(trip.ownerPaisa)}
@@ -138,7 +140,7 @@ export function TripPage() {
           value={trip.driverPaisa === null ? '—' : rupees(trip.driverPaisa)}
           note={`${100 - trip.ownerPercent}%`}
         />
-      </div>
+      </Stats>
       <Panel
         title="Taps"
         hint={

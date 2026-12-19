@@ -2,7 +2,7 @@ import { Plus } from 'lucide-react';
 import type { OwnerOperator, OwnerRoute, OwnerVehicle } from '../../../shared/api';
 import { PAISA_PER_RUPEE } from '../../../shared/money';
 import { api, listOf, post, useList, useLoad } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Cell,
@@ -10,6 +10,7 @@ import {
   ListBody,
   PageHeader,
   Panel,
+  Plate,
   Select,
   Table,
   Tag,
@@ -103,7 +104,7 @@ export function Vehicles() {
               {vehicles.map((vehicle) => (
                 <tr key={vehicle.id} className={vehicle.status === 'RETIRED' ? 'opacity-60' : ''}>
                   <Cell>
-                    <span className="block font-medium whitespace-nowrap">{vehicle.plate}</span>
+                    <Plate>{vehicle.plate}</Plate>
                     <span className="block text-xs text-muted-foreground">
                       {vehicle.kind === 'BUS' ? 'Bus' : 'Tempo'}
                     </span>

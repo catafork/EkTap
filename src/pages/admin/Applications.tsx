@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import type { AdminVerification, AdminVerificationDetail } from '../../../shared/api';
 import { addDays, nepalDay } from '../../../shared/nepalTime';
 import { post, useApi, useList, withQuery } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Field,

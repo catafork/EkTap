@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import type { WalletTrip } from '../../../shared/api';
 import { useList, withQuery } from '@/api';
-import { ListBody, PageHeader, Panel, TextInput } from '@/components/kit';
+import { ListBody, PageHeader, Panel, Plate, TextInput } from '@/components/kit';
+import { RideLine } from '@/components/RideLine';
 import { TripStatus } from '@/components/trips';
-import { cardNumber, dateTime, km, rupees } from '@/format';
+import { dateTime, rupees } from '@/format';
 
 export function Trips() {
   const [cardUid, setCardUid] = useState('');
@@ -34,25 +35,21 @@ export function Trips() {
           {(trips) => (
             <ul className="divide-y divide-border/60">
               {trips.map((trip) => (
-                <li key={trip.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">
+                <li key={trip.id} className="grid gap-x-6 gap-y-2 py-4 sm:grid-cols-[1fr_auto_7rem] sm:items-center">
                   <div className="min-w-0">
-                    <p className="font-medium">{trip.route.name}</p>
-                    <p className="text-sm text-muted-foreground">
-                      {dateTime(trip.startedAt)} · {trip.plate} · {km(trip.distanceMetres)} ·{' '}
-                      <span className="font-mono">{cardNumber(trip.cardUid)}</span>
+                    <p className="font-semibold">{trip.route.name}</p>
+                    <p className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-sm text-muted-foreground">
+                      {dateTime(trip.startedAt)} <Plate>{trip.plate}</Plate>
                     </p>
                   </div>
-                  <div className="text-right">
-                    <p className="font-medium tabular-nums">
+                  <RideLine metres={trip.distanceMetres} />
+                  <div className="sm:text-right">
+                    <p className="text-lg font-semibold tabular-nums">
                       {trip.farePaisa === null ? <TripStatus status={trip.status} /> : rupees(trip.farePaisa)}
                     </p>
                     <p className="text-sm text-muted-foreground tabular-nums">
                       {trip.status === 'AUTO_CLOSED' && 'No tap-off, so the top fare. '}
-                      {(trip.discountPaisa ?? 0) > 0 && (
-                        <span className="text-success">
-                          {rupees(trip.discountPaisa ?? 0)} off {rupees(trip.fullFarePaisa ?? 0)}
-                        </span>
-                      )}
+                      {(trip.discountPaisa ?? 0) > 0 && `${rupees(trip.discountPaisa ?? 0)} off`}
                     </p>
                   </div>
                 </li>

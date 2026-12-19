@@ -7,9 +7,9 @@ import { Discount } from './Discount';
 import { Trips } from './Trips';
 
 const LINKS = [
-  { path: '/wallet', label: 'My cards', icon: CreditCard },
-  { path: '/wallet/trips', label: 'Trips', icon: RouteIcon },
-  { path: '/wallet/discount', label: 'Student & senior', icon: GraduationCap },
+  { path: '/wallet', label: 'My cards', icon: CreditCard, tab: 'Cards' },
+  { path: '/wallet/trips', label: 'Trips', icon: RouteIcon, tab: 'Trips' },
+  { path: '/wallet/discount', label: 'Student & senior', icon: GraduationCap, tab: 'Discount' },
 ];
 
 export function WalletArea() {

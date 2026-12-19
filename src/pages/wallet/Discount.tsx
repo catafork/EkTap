@@ -5,7 +5,7 @@ import { ShieldCheck } from 'lucide-react';
 import type { ApplyRequest, Verification, WalletCard } from '../../../shared/api';
 import { TIER_DISCOUNT_PERCENT } from '../../../shared/fares';
 import { listOf, post, useAction, useList, useLoad } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import { Field, ListBody, Notice, PageHeader, Panel, Select, Tag, textOf, TextInput } from '@/components/kit';
 import type { Tone } from '@/components/kit';
 import { cardNumber, fullDate, lastDay, tierName } from '@/format';
@@ -97,7 +97,7 @@ function Apply({ cards, reload }: { cards: WalletCard[]; reload: () => Promise<v
         </span>
       </div>
       <p className="flex gap-2 text-sm text-muted-foreground sm:col-span-2">
-        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-success" />
+        <ShieldCheck className="mt-0.5 size-4 shrink-0 text-accent-foreground" />
         Your photo is stored privately and deleted as soon as an admin has decided.
       </p>
     </form>

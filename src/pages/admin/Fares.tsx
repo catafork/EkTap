@@ -6,7 +6,7 @@ import { TIER_DISCOUNT_PERCENT } from '../../../shared/fares';
 import { PAISA_PER_RUPEE } from '../../../shared/money';
 import { addDays, nepalDay, nepalDayStart } from '../../../shared/nepalTime';
 import { api, post, useList } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Field,

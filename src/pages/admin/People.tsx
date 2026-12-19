@@ -4,7 +4,7 @@ import { ROLES } from '../../../shared/roles';
 import type { Role } from '../../../shared/roles';
 import { useAccount } from '@/auth/useRole';
 import { api, useList, withQuery } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Cell,

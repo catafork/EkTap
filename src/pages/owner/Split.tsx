@@ -9,7 +9,7 @@ import type {
 } from '../../../shared/api';
 import { nepalDay, nepalDayStart } from '../../../shared/nepalTime';
 import { listOf, post, useApi, useList, useLoad } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Cell,
@@ -18,6 +18,7 @@ import {
   ListBody,
   PageHeader,
   Panel,
+  Plate,
   Select,
   Table,
   TextInput,
@@ -145,7 +146,7 @@ function Comparison({ period }: { period: LeaseComparison }) {
           {period.vehicles.map((vehicle) => (
             <tr key={vehicle.id}>
               <Cell className="whitespace-nowrap">
-                <span className="block font-medium">{vehicle.plate}</span>
+                <Plate>{vehicle.plate}</Plate>
                 <span className="block text-xs text-muted-foreground">
                   {rupees(vehicle.dailyLeasePaisa)} a day
                 </span>

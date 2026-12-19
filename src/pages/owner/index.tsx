@@ -10,10 +10,10 @@ import { Trips } from './Trips';
 import { Vehicles } from './Vehicles';
 
 const LINKS = [
-  { path: '/owner', label: 'Overview', icon: LayoutDashboard },
-  { path: '/owner/trips', label: 'Trips', icon: RouteIcon },
-  { path: '/owner/buses', label: 'Buses', icon: Bus },
-  { path: '/owner/drivers', label: 'Drivers & phones', icon: Users },
+  { path: '/owner', label: 'Overview', icon: LayoutDashboard, tab: 'Overview' },
+  { path: '/owner/trips', label: 'Trips', icon: RouteIcon, tab: 'Trips' },
+  { path: '/owner/buses', label: 'Buses', icon: Bus, tab: 'Buses' },
+  { path: '/owner/drivers', label: 'Drivers & phones', icon: Users, tab: 'Drivers' },
   { path: '/owner/split', label: 'Split & lease', icon: Percent },
   { path: '/owner/payouts', label: 'Payouts', icon: Banknote },
 ];

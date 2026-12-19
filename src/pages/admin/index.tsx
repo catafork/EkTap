@@ -61,13 +61,14 @@ export function AdminArea() {
   }, [pathname, reload]);
 
   const links = [
-    { path: '/admin', label: 'Overview', icon: LayoutDashboard },
-    { path: '/admin/trips', label: 'Live trips', icon: RouteIcon },
+    { path: '/admin', label: 'Overview', icon: LayoutDashboard, tab: 'Overview' },
+    { path: '/admin/trips', label: 'Live trips', icon: RouteIcon, tab: 'Trips' },
     {
       path: '/admin/anomalies',
       label: 'Anomalies',
       icon: Flag,
       count: waiting?.anomalies.length,
+      tab: 'Anomalies',
       group: 'Needs a person',
     },
     {
@@ -77,7 +78,7 @@ export function AdminArea() {
       count: waiting?.applications,
     },
     { path: '/admin/topups', label: 'Top-ups', icon: Wallet, count: waiting?.topUps },
-    { path: '/admin/cards', label: 'Cards', icon: CreditCard, group: 'Manage' },
+    { path: '/admin/cards', label: 'Cards', icon: CreditCard, group: 'Manage', tab: 'Cards' },
     {
       path: '/admin/companies',
       label: 'Bus companies',

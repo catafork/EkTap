@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { ArrowDown, ArrowLeft, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { AdminFareTable, AdminRoute, RouteDetail, RouteStopInput } from '../../../shared/api';
 import { api, listOf, post, useAction, useApi, useList, useLoad } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Cell,

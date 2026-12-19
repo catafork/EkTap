@@ -11,7 +11,7 @@ import type {
 import { TIERS } from '../../../shared/cardRecord';
 import { addDays, nepalDay } from '../../../shared/nepalTime';
 import { api, post, useApi, useList } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Field,
@@ -23,9 +23,10 @@ import {
   Panel,
   Select,
   Stat,
+  Stats,
   Tag,
-  textOf,
   TextInput,
+  textOf,
 } from '@/components/kit';
 import { cardNumber, dateTime, endOfDay, lastDay, paisaFrom, rupees, tierName } from '@/format';
 import { AuditItem } from './Audit';
@@ -93,7 +94,7 @@ export function CardDetail() {
           the passenger. It works once, until {dateTime(claim.expiresAt)}, and is not shown again.
         </Notice>
       )}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <Stats>
         <Stat label="Balance" value={rupees(card.balancePaisa)} />
         <Stat
           label="Type"
@@ -105,7 +106,7 @@ export function CardDetail() {
           value={<Tag tone={isBlocked ? 'bad' : 'good'}>{isBlocked ? 'Blocked' : 'Active'}</Tag>}
           note={card.statusReason}
         />
-      </div>
+      </Stats>
 
       <Panel title="What you can do">
         <div className="flex flex-wrap gap-2">

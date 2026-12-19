@@ -3,9 +3,17 @@ import { Link } from 'react-router';
 import { ChevronRight, Flag, GraduationCap, PlayCircle, Wallet } from 'lucide-react';
 import type { ClearingResponse, DailyJobResponse } from '../../../shared/api';
 import { post, useApi } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import { SeverityTag } from '@/components/severity';
-import { ActionDialog, Empty, LoadFailed, Loading, Notice, PageHeader, Panel, Stat } from '@/components/kit';
+import {
+  ActionDialog,
+  Empty,
+  LoadFailed,
+  Loading,
+  Notice,
+  PageHeader,
+  Panel,
+} from '@/components/kit';
 import { count, dateTime, dayOf, rupees } from '@/format';
 import type { Waiting } from './index';
 
@@ -28,6 +36,13 @@ export function Overview({ waiting }: { waiting: Waiting | null }) {
   if (data === null) return failed ? <LoadFailed onRetry={() => void reload()} /> : <Loading />;
 
   const { totals, ledger } = data;
+  const held: [string, number][] = [
+    ['Passengers, on cards', totals.cardMoneyPaisa],
+    ['Passengers, on hold', totals.heldTopUpsPaisa],
+    ['Bus owners', owed(totals.operators)],
+    ['Drivers', owed(totals.drivers)],
+  ];
+  const largest = Math.max(...held.map(([, paisa]) => paisa));
   const todo = [
     {
       to: '/admin/anomalies',
@@ -80,20 +95,25 @@ export function Overview({ waiting }: { waiting: Waiting | null }) {
         </Notice>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <Stat label="On passengers’ cards" value={rupees(totals.cardMoneyPaisa)} />
-        <Stat label="Owed to owners" value={rupees(owed(totals.operators))} />
-        <Stat label="Owed to drivers" value={rupees(owed(totals.drivers))} />
-        <Stat
-          label="Ledger"
-          value={ledger.balanced ? 'Balanced' : 'Off'}
-          note={
-            totals.heldTopUpsPaisa > 0
-              ? `${rupees(totals.heldTopUpsPaisa)} held in top-ups`
-              : 'Every rupee is accounted for'
-          }
-        />
-      </div>
+      <Panel
+        title={`EkTap holds ${rupees(held.reduce((sum, [, paisa]) => sum + paisa, 0))}`}
+        hint={ledger.balanced ? 'It belongs to these people, and the ledger adds up.' : undefined}
+      >
+        <dl className="space-y-4">
+          {held.map(([label, paisa]) => (
+            <div key={label} className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5 sm:grid-cols-[12rem_1fr_7rem]">
+              <dt>{label}</dt>
+              <dd className="text-right font-semibold tabular-nums sm:order-last">{rupees(paisa)}</dd>
+              <dd aria-hidden="true" className="col-span-2 h-2.5 overflow-hidden rounded-full bg-secondary sm:col-span-1">
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${largest === 0 ? 0 : (Math.max(0, paisa) / largest) * 100}%` }}
+                />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Panel>
 
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <Panel title="Needs a person">

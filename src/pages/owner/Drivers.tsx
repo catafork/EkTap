@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Check, Copy, Plus } from 'lucide-react';
 import type { OwnerDriver, OwnerOperator, OwnerPhone } from '../../../shared/api';
 import { listOf, post, useList, useLoad } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
 import {
   ActionDialog,
   Cell,
@@ -10,6 +10,7 @@ import {
   ListBody,
   PageHeader,
   Panel,
+  Plate,
   Select,
   Table,
   Tag,
@@ -142,7 +143,9 @@ export function Drivers() {
               {items.map((phone) => (
                 <tr key={phone.id}>
                   <Cell className="font-medium">{phone.driver.name}</Cell>
-                  <Cell className="whitespace-nowrap">{phone.vehicle.plate}</Cell>
+                  <Cell>
+                    <Plate>{phone.vehicle.plate}</Plate>
+                  </Cell>
                   <Cell className="whitespace-nowrap">{dateTime(phone.pairedAt)}</Cell>
                   <Cell className="whitespace-nowrap">
                     {phone.lastSyncAt === null ? 'Never' : dateTime(phone.lastSyncAt)}

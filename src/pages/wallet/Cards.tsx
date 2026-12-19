@@ -11,7 +11,8 @@ import type {
 } from '../../../shared/api';
 import { PAISA_PER_RUPEE } from '../../../shared/money';
 import { errorText, post, useAction, useApi, useList } from '@/api';
-import { Button } from '@/components/ui/button';
+import { Button } from '@/components/Button';
+import { CardFace } from '@/components/CardFace';
 import {
   ActionDialog,
   Empty,
@@ -28,8 +29,9 @@ import {
   textOf,
 } from '@/components/kit';
 import type { Tone } from '@/components/kit';
+import { RideLine } from '@/components/RideLine';
 import { TripStatus } from '@/components/trips';
-import { cardNumber, dateTime, km, lastDay, paisaFrom, rupees, tierName } from '@/format';
+import { dateTime, paisaFrom, rupees } from '@/format';
 import { Logo } from '@/Logo';
 
 type Card = WalletOverview['cards'][number];
@@ -71,40 +73,6 @@ function outcome(topUp: TopUp): string {
   }[topUp.status];
 }
 
-function CardFace({ card }: { card: Card }) {
-  const hasDiscount = card.tier === 'STUDENT' || card.tier === 'SENIOR';
-  return (
-    <div
-      className={`relative overflow-hidden rounded-2xl bg-linear-135 p-5 text-white shadow-lg ${
-        card.blocked ? 'from-[#5f6368] to-[#80868b]' : 'from-[#0b57d0] to-[#2b7bf3] shadow-[#0b57d0]/20'
-      }`}
-    >
-      <div className="absolute -top-14 -right-14 size-44 rounded-full bg-white/10" />
-      <div className="relative flex min-h-40 flex-col justify-between gap-4">
-        <div className="flex items-center justify-between">
-          <span className="flex items-center gap-2 font-medium">
-            <Logo tone="onBrand" className="size-6" />
-            EkTap
-          </span>
-          <span className="rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-medium">
-            {card.blocked ? 'Blocked' : tierName(card.tier)}
-          </span>
-        </div>
-        <div>
-          <p className="text-xs text-white/85">Balance</p>
-          <p className="text-3xl font-semibold tracking-tight tabular-nums">
-            {rupees(card.balancePaisa)}
-          </p>
-        </div>
-        <div className="flex flex-wrap justify-between gap-x-4 text-xs text-white/85">
-          <span className="font-mono text-sm tracking-wider">{cardNumber(card.uid)}</span>
-          {hasDiscount && <span>{tierName(card.tier)} fare until {lastDay(card.tierExpiry)}</span>}
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function TopUpForm({ card, wallet, reload }: { card: Card; wallet: WalletOverview; reload: Reload }) {
   const { providers, topUpLimits: limits } = wallet;
   const [amount, setAmount] = useState('');
@@ -141,7 +109,7 @@ function TopUpForm({ card, wallet, reload }: { card: Card; wallet: WalletOvervie
             type="button"
             aria-pressed={amount === String(quick)}
             onClick={() => setAmount(String(quick))}
-            className="h-9 rounded-lg border text-sm font-medium tabular-nums transition-colors hover:bg-muted aria-pressed:border-primary aria-pressed:bg-accent aria-pressed:text-accent-foreground"
+            className="h-11 rounded-full bg-secondary text-sm font-semibold tabular-nums transition-colors aria-pressed:bg-primary aria-pressed:text-primary-foreground"
           >
             {quick}
           </button>
@@ -165,7 +133,7 @@ function TopUpForm({ card, wallet, reload }: { card: Card; wallet: WalletOvervie
             aria-label="Pay with"
             value={provider}
             onChange={(event) => setProvider(event.target.value as OnlineProvider)}
-            className="sm:w-44"
+            className="shrink-0 sm:w-48"
           >
             {providers.map((name) => (
               <option key={name} value={name}>
@@ -175,7 +143,7 @@ function TopUpForm({ card, wallet, reload }: { card: Card; wallet: WalletOvervie
           </Select>
         )}
       </div>
-      <Button type="submit" size="lg" disabled={busy} className="h-10 w-full">
+      <Button type="submit" size="lg" disabled={busy} className="w-full md:h-11">
         Top up{amount !== '' && ` Rs ${amount}`}
       </Button>
       <p role="status" className="text-sm text-muted-foreground">
@@ -190,8 +158,8 @@ function TopUpForm({ card, wallet, reload }: { card: Card; wallet: WalletOvervie
 
 function CardPanel({ card, wallet, reload }: { card: Card; wallet: WalletOverview; reload: Reload }) {
   return (
-    <section className="space-y-4 rounded-2xl border bg-card p-4 shadow-xs sm:p-5">
-      <CardFace card={card} />
+    <section className="max-w-md space-y-4">
+      <CardFace {...card} />
       <p className="text-xs text-muted-foreground">
         {card.balanceUpdatedAt === null
           ? 'No money on it yet.'
@@ -205,7 +173,7 @@ function CardPanel({ card, wallet, reload }: { card: Card; wallet: WalletOvervie
       ) : (
         <TopUpForm card={card} wallet={wallet} reload={reload} />
       )}
-      <div className="flex gap-2 border-t pt-3">
+      <div className="-mx-3.5 flex gap-1">
         {!card.blocked && (
           <ActionDialog
             trigger={<Button variant="ghost">I lost this card</Button>}
@@ -367,12 +335,13 @@ export function Cards() {
         </Panel>
       ) : (
         <>
-          <div className="grid items-start gap-6 xl:grid-cols-2">
-            {wallet.cards.map((card) => (
-              <CardPanel key={card.uid} card={card} wallet={wallet} reload={reload} />
-            ))}
-          </div>
-          <div className="grid items-start gap-6 xl:grid-cols-2">
+          <div className="grid items-start gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
+            <div className="space-y-10">
+              {wallet.cards.map((card) => (
+                <CardPanel key={card.uid} card={card} wallet={wallet} reload={reload} />
+              ))}
+            </div>
+            <div className="space-y-8">
             <Panel
               title="Latest trips"
               actions={
@@ -389,9 +358,10 @@ export function Cards() {
                     <li key={trip.id} className="flex items-center justify-between gap-3 py-3">
                       <div>
                         <p className="font-medium">{trip.route.name}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {dateTime(trip.startedAt)} · {km(trip.distanceMetres)}
-                        </p>
+                        <p className="mb-1 text-xs text-muted-foreground">{dateTime(trip.startedAt)}</p>
+                        <span className="text-sm">
+                          <RideLine metres={trip.distanceMetres} />
+                        </span>
                       </div>
                       {trip.farePaisa === null ? (
                         <TripStatus status={trip.status} />
@@ -404,6 +374,7 @@ export function Cards() {
               )}
             </Panel>
             <TopUps list={topUps} reload={reload} />
+            </div>
           </div>
         </>
       )}
