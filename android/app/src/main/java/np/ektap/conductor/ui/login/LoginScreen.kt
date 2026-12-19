@@ -138,7 +138,10 @@ fun LoginScreen(vm: LoginViewModel = viewModel(factory = AppViewModels.Factory))
             ui.error?.let {
                 Banner(
                     icon = Icons.Rounded.ErrorOutline,
-                    text = stringResource(R.string.sign_in_error, it),
+                    text = stringResource(
+                        R.string.sign_in_error,
+                        if (it == UNREACHABLE) stringResource(R.string.server_unreachable, ui.server) else it,
+                    ),
                     container = MaterialTheme.colorScheme.errorContainer,
                     content = MaterialTheme.colorScheme.onErrorContainer,
                 )

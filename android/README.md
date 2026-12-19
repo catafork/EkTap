@@ -46,6 +46,19 @@ address. To use a server on your LAN instead, open **Advanced** on the sign-in s
 The phone still needs Wi-Fi or mobile data to count as "online": Android only reports a network
 that offers internet, and sync waits for one.
 
+### No backend yet? Use the demo server
+
+`demo/mock-server.mjs` is a dependency-free fake backend with two buses, a 10-stop Ring Road
+route and demo passengers. It accepts any device code. Start it from the repo root with Node:
+
+```bash
+node android/demo/mock-server.mjs
+```
+
+Each new NFC card you tap is registered as the next passenger in this order: regular, student,
+senior with a low balance, blocked, then not registered. Its data lives in memory, so restarting
+the server resets it.
+
 ### Sign in
 
 1. **Device code:** `DEMO01`
