@@ -31,8 +31,11 @@ moment of display, never before.
 ## Where code lives
 
 - `src/` React client. **It shows data only.**
-- `android/` the conductor app. **It is the only reader.** The browser
-  never reads a card or takes a fare.
+- `android/app` the conductor app. **It is the only app that takes a
+  fare.** The browser never reads a card or takes a fare.
+- `android/customer` the passenger app, EkTap. It reads a card's id
+  only, to link the card and pick it for a top-up. It never takes a
+  fare.
 - `server/` Express app
 - `shared/` pure logic used by both. **No DOM and no Node imports.**
 - `api/` Vercel entry that exports the Express app

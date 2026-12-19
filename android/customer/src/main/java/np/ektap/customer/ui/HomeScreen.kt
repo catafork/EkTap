@@ -1,6 +1,12 @@
 package np.ektap.customer.ui
 
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -33,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCard
+import androidx.compose.material.icons.rounded.Contactless
 import androidx.compose.material.icons.rounded.DirectionsBus
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material3.Button
@@ -66,6 +73,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -73,12 +82,14 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import np.ektap.customer.R
 import np.ektap.customer.cardNumber
 import np.ektap.customer.data.Card
 import np.ektap.customer.data.Wallet
+import np.ektap.customer.nfc.CardReader
 import np.ektap.customer.rupees
 import np.ektap.customer.tierName
 import np.ektap.customer.ui.theme.CardGradient
@@ -117,18 +128,33 @@ fun HomeScreen(vm: WalletViewModel) {
     }
 
     if (linking) LinkCardSheet(vm) { linking = false }
+    val tappedId by vm.tapped.collectAsStateWithLifecycle()
+    val tappedCard = ui.wallet?.cards?.firstOrNull { it.id == tappedId }
+    if (tappedCard != null) TappedCardSheet(tappedCard, vm)
 }
 
 @Composable
 private fun WalletContent(wallet: Wallet, email: String, vm: WalletViewModel, onLink: () -> Unit) {
     val pager = rememberPagerState { wallet.cards.size }
     val card = wallet.cards.getOrNull(pager.currentPage)
+    val tappedId by vm.tapped.collectAsStateWithLifecycle()
+    val tapBusy by vm.tapBusy.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var nfc by remember { mutableStateOf(CardReader.state(context)) }
+    LifecycleResumeEffect(Unit) {
+        nfc = CardReader.state(context)
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(tappedId) {
+        val index = wallet.cards.indexOfFirst { it.id == tappedId }
+        if (index >= 0) pager.animateScrollToPage(index)
+    }
 
     LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
         item { Header(email, onLink = onLink, onSignOut = { vm.signOut() }) }
 
         if (wallet.cards.isEmpty()) {
-            item { EmptyCards(onLink) }
+            item { EmptyCards(nfc, tapBusy, onLink) }
             return@LazyColumn
         }
 
@@ -140,6 +166,8 @@ private fun WalletContent(wallet: Wallet, email: String, vm: WalletViewModel, on
             ) { page -> CardFace(wallet.cards[page]) }
             if (wallet.cards.size > 1) PagerDots(wallet.cards.size, pager.currentPage)
         }
+
+        if (nfc != CardReader.State.MISSING) item { TapBanner(nfc, tapBusy) }
 
         if (card != null) {
             item { TopUpPanel(card, vm) }
@@ -385,31 +413,194 @@ private fun ActivityRow(item: ActivityItem) {
 }
 
 @Composable
-private fun EmptyCards(onLink: () -> Unit) {
+private fun EmptyCards(nfc: CardReader.State, busy: Boolean, onLink: () -> Unit) {
     Column(
-        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            Modifier.size(112.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(Icons.Rounded.AddCard, contentDescription = null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+        if (nfc == CardReader.State.MISSING) {
+            Box(
+                Modifier.size(112.dp).clip(CircleShape).background(MaterialTheme.colorScheme.primaryContainer),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.AddCard, contentDescription = null, Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            }
+            Spacer(Modifier.height(24.dp))
+            Text("Link your EkTap card", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "This phone has no NFC, so type the number printed on your card.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(24.dp))
+            Button(onClick = onLink, modifier = Modifier.height(52.dp)) { Text("Type card number") }
+            return@Column
         }
-        Spacer(Modifier.height(24.dp))
-        Text("Link your EkTap card", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+        TapRings(active = nfc == CardReader.State.ON, busy = busy)
+        Spacer(Modifier.height(28.dp))
+        Text(
+            if (busy) "Linking your card…" else "Tap your EkTap card",
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+        )
         Spacer(Modifier.height(8.dp))
         Text(
-            "Then add money here and tap the card on the conductor's phone when you ride.",
+            "Hold your card against the back of your phone. We link it to your account, then you add money.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = onLink, modifier = Modifier.height(52.dp)) {
-            Icon(Icons.Rounded.AddCard, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Link a card")
+        Spacer(Modifier.height(20.dp))
+        if (nfc == CardReader.State.OFF) TurnOnNfcButton()
+        TextButton(onClick = onLink) { Text("Type the number instead") }
+    }
+}
+
+/** A small strip under the cards: tap any card to top it up. */
+@Composable
+private fun TapBanner(nfc: CardReader.State, busy: Boolean) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 20.dp),
+    ) {
+        Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.5.dp)
+            } else {
+                Icon(Icons.Rounded.Contactless, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            }
+            Text(
+                when {
+                    busy -> "Linking your card…"
+                    nfc == CardReader.State.OFF -> "Turn on NFC to top up by tapping your card."
+                    else -> "Tap a card on your phone to top it up."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
+            )
+            if (nfc == CardReader.State.OFF) {
+                val context = LocalContext.current
+                TextButton(onClick = { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) }) { Text("Turn on") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TurnOnNfcButton() {
+    val context = LocalContext.current
+    Button(
+        onClick = { context.startActivity(Intent(Settings.ACTION_NFC_SETTINGS)) },
+        modifier = Modifier.height(52.dp),
+    ) { Text("Turn on NFC") }
+    Spacer(Modifier.height(8.dp))
+}
+
+/** The contactless mark with soft rings that pulse while the phone is listening for a card. */
+@Composable
+private fun TapRings(active: Boolean, busy: Boolean) {
+    val pulse = rememberInfiniteTransition(label = "rings")
+    val progress by pulse.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing)),
+        label = "progress",
+    )
+    val ring = MaterialTheme.colorScheme.primary
+    Box(Modifier.size(200.dp), contentAlignment = Alignment.Center) {
+        if (active) {
+            repeat(2) { i ->
+                val p = (progress + i * 0.5f) % 1f
+                Box(
+                    Modifier.size(200.dp).graphicsLayer {
+                        scaleX = 0.55f + 0.45f * p
+                        scaleY = 0.55f + 0.45f * p
+                        alpha = (1f - p) * 0.35f
+                    }.clip(CircleShape).background(ring),
+                )
+            }
+        }
+        Box(
+            Modifier.size(112.dp).clip(CircleShape).background(Brush.linearGradient(CardGradient)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (busy) {
+                CircularProgressIndicator(Modifier.size(40.dp), color = Color.White, strokeWidth = 3.dp)
+            } else {
+                Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, Modifier.size(112.dp))
+            }
+        }
+    }
+}
+
+/** Opens when a card is tapped: one tap on an amount adds it. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TappedCardSheet(card: Card, vm: WalletViewModel) {
+    val busy by vm.topUpBusy.collectAsStateWithLifecycle()
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var chosen by remember { mutableLongStateOf(0L) }
+    val close: () -> Unit = { scope.launch { sheet.hide() }.invokeOnCompletion { vm.closeTapped() } }
+
+    ModalBottomSheet(onDismissRequest = { vm.closeTapped() }, sheetState = sheet) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(48.dp).clip(CircleShape).background(Brush.linearGradient(CardGradient)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, Modifier.size(48.dp))
+                }
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(cardNumber(card.number), fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodyMedium)
+                    AnimatedContent(card.balancePaisa, label = "sheet balance") { paisa ->
+                        Text("Balance ${rupees(paisa)}", style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+            if (card.blocked) {
+                Text("This card is blocked, so it can't be topped up.", color = MaterialTheme.colorScheme.error)
+                return@Column
+            }
+            Text("Tap an amount to add it", style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(12.dp))
+            QUICK_AMOUNTS.chunked(2).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(bottom = 12.dp)) {
+                    row.forEach { paisa ->
+                        Surface(
+                            onClick = {
+                                chosen = paisa
+                                vm.topUp(card.id, paisa, onDone = close)
+                            },
+                            enabled = !busy,
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                            shape = MaterialTheme.shapes.large,
+                            modifier = Modifier.weight(1f).height(72.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                if (busy && chosen == paisa) {
+                                    CircularProgressIndicator(Modifier.size(26.dp), strokeWidth = 2.5.dp)
+                                } else {
+                                    Text("+ ${rupees(paisa)}", style = MaterialTheme.typography.titleLarge)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Text(
+                "Demo mode: no real payment is taken yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }
@@ -441,10 +632,10 @@ private fun LinkCardSheet(vm: WalletViewModel, onClose: () -> Unit) {
 
     ModalBottomSheet(onDismissRequest = { vm.clearLinkCardError(); onClose() }, sheetState = sheet) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 24.dp).navigationBarsPadding().imePadding()) {
-            Text("Link your card", style = MaterialTheme.typography.headlineSmall)
+            Text("Type your card number", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Type the number printed on your EkTap card.",
+                "Or tap the card on your phone instead: it links by itself.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

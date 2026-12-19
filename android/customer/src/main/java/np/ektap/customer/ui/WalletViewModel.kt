@@ -45,6 +45,13 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     private val _topUpBusy = MutableStateFlow(false)
     val topUpBusy: StateFlow<Boolean> = _topUpBusy.asStateFlow()
 
+    /** The card the passenger just tapped, ready for a top-up; null when the sheet is closed. */
+    private val _tapped = MutableStateFlow<String?>(null)
+    val tapped: StateFlow<String?> = _tapped.asStateFlow()
+
+    private val _tapBusy = MutableStateFlow(false)
+    val tapBusy: StateFlow<Boolean> = _tapBusy.asStateFlow()
+
     /** One-off messages for the snackbar. */
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages
@@ -105,9 +112,37 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /**
+     * A card was tapped on the phone: only its built-in number was read. A card already in the
+     * wallet opens for a top-up; a new one is linked to this account first.
+     */
+    fun onCardTapped(number: String) = viewModelScope.launch {
+        if (_ui.value.email == null || _tapBusy.value) return@launch
+        val known = _ui.value.wallet?.cards?.firstOrNull { it.number == number }
+        if (known != null) {
+            _tapped.value = known.id
+            return@launch
+        }
+        _tapBusy.value = true
+        try {
+            val linked = repo.linkCard(number)
+            refresh().join()
+            _messages.emit("Card linked to your account")
+            _tapped.value = linked.id
+        } catch (e: Exception) {
+            _messages.emit(message(e))
+        } finally {
+            _tapBusy.value = false
+        }
+    }
+
+    fun closeTapped() {
+        _tapped.value = null
+    }
+
     fun clearLinkCardError() = _linkCard.update { FormUi() }
 
-    fun topUp(cardId: String, amountPaisa: Long) = viewModelScope.launch {
+    fun topUp(cardId: String, amountPaisa: Long, onDone: () -> Unit = {}) = viewModelScope.launch {
         if (_topUpBusy.value) return@launch
         _topUpBusy.value = true
         try {
@@ -119,6 +154,7 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
                 })
             }
             _messages.emit("Added ${rupees(amountPaisa)}. Balance ${rupees(balance)}")
+            onDone()
             refresh()
         } catch (e: Exception) {
             _messages.emit(message(e))
@@ -142,7 +178,7 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         is HttpException -> when (repo.errorCode(e)) {
             "WRONG_ROLE" -> "This app is for passengers. Bus owners and admins use the website."
             "BAD_CARD_NUMBER" -> "That doesn't look like a card number."
-            "UNKNOWN_CARD" -> "We couldn't find that card. Check the number on the back."
+            "UNKNOWN_CARD" -> "This card isn't an EkTap card yet. Ask your bus company for one."
             "CARD_TAKEN" -> "This card is linked to another account."
             "CARD_BLOCKED" -> "This card is blocked. Ask EkTap for help."
             "BAD_TOP_UP" -> "Choose an amount from Rs 10 to Rs 5,000."
