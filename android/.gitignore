@@ -6,3 +6,6 @@ local.properties
 .kotlin/
 captures/
 .cxx/
+.env
+*.jks
+*.keystore

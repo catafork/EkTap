@@ -7,6 +7,23 @@ plugins {
     alias(libs.plugins.room)
 }
 
+// Release signing secrets come from environment variables (CI) or android/.env (local).
+// Neither the keystore nor its passwords are ever committed.
+val dotEnv: Map<String, String> = rootProject.file(".env").takeIf { it.exists() }?.readLines().orEmpty()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() && !it.startsWith("#") && "=" in it }
+    .associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }
+
+fun secret(name: String): String? = System.getenv(name)?.takeIf { it.isNotBlank() } ?: dotEnv[name]
+
+val keystoreFile = secret("EKTAP_KEYSTORE_FILE")?.let { rootProject.file(it) }?.takeIf { it.exists() }
+
+// Version comes from the release tag: CI passes -PektapVersion=1.2.3 for tag v1.2.3.
+val appVersionName = (findProperty("ektapVersion") as String?) ?: "1.0.0"
+val appVersionCode = appVersionName.split(".").map { it.toInt() }
+    .also { require(it.size == 3) { "ektapVersion must be MAJOR.MINOR.PATCH, got $appVersionName" } }
+    .let { (major, minor, patch) -> major * 10_000 + minor * 100 + patch }
+
 android {
     namespace = "np.ektap.conductor"
     compileSdk = 36
@@ -15,13 +32,27 @@ android {
         applicationId = "np.ektap.conductor"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+    }
+
+    signingConfigs {
+        if (keystoreFile != null) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = secret("EKTAP_KEYSTORE_PASSWORD")
+                keyAlias = secret("EKTAP_KEY_ALIAS")
+                keyPassword = secret("EKTAP_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
+            // Without a keystore the release APK is built unsigned (it cannot be installed).
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
