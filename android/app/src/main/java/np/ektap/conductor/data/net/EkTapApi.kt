@@ -44,6 +44,10 @@ interface EkTapApi {
                 .connectTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .readTimeout(TIMEOUT_SECONDS, TimeUnit.SECONDS)
                 .addInterceptor { chain ->
+                    val url = chain.request().url
+                    if (!url.isHttps && !isLocalHost(url.host)) {
+                        throw java.io.IOException("Plain http is only allowed to this phone or a private LAN. Use https.")
+                    }
                     val request = token()?.let {
                         chain.request().newBuilder().header("Authorization", "Bearer $it").build()
                     } ?: chain.request()
@@ -62,6 +66,15 @@ interface EkTapApi {
             val trimmed = url.trim().ifEmpty { DEFAULT_SERVER }
             val withScheme = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed else "http://$trimmed"
             return if (withScheme.endsWith("/")) withScheme else "$withScheme/"
+        }
+
+        /** localhost, loopback and private LAN IPv4 literals (10/8, 172.16/12, 192.168/16). No DNS lookups. */
+        fun isLocalHost(host: String): Boolean {
+            if (host == "localhost" || host == "::1" || host == "[::1]") return true
+            val parts = host.split('.').map { it.toIntOrNull() ?: return false }
+            if (parts.size != 4 || parts.any { it !in 0..255 }) return false
+            val (a, b) = parts
+            return a == 127 || a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
         }
 
         const val DEFAULT_SERVER = "http://127.0.0.1:3000"

@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">EkTap कन्डक्टर</string>
+
+    <string name="notification_channel">सिफ्ट ट्र्याकिङ</string>
+    <string name="notification_title">सिफ्ट चलिरहेको छ</string>
+    <string name="notification_text">भाडाका लागि सडक दूरी नापिँदै</string>
+
+    <string name="login_title">आफ्नो सिफ्ट सुरु गर्नुहोस्</string>
+    <string name="login_subtitle">यो फोनलाई तपाईंको बसको भाडा रिडरको रूपमा साइन इन गर्नुहोस्।</string>
+    <string name="device_code">डिभाइस कोड</string>
+    <string name="device_code_helper">तपाईंको सञ्चालकले दिएको स्टिकरमा छापिएको</string>
+    <string name="your_name">तपाईंको नाम</string>
+    <string name="advanced">उन्नत</string>
+    <string name="server_address">सर्भर ठेगाना</string>
+    <string name="find_buses">बस खोज्नुहोस्</string>
+    <string name="choose_bus">आफ्नो बस छान्नुहोस्</string>
+    <string name="no_buses">यो कोडका लागि कुनै बस भेटिएन।</string>
+    <string name="start_shift">सिफ्ट सुरु गर्नुहोस्</string>
+    <string name="sign_in_error">साइन इन हुन सकेन: %1$s</string>
+
+    <string name="synced">सिंक भयो</string>
+    <plurals name="sync_pending">
+        <item quantity="one">%1$d ट्याप सिंक हुन बाँकी। अहिले सिंक गर्नुहोस्</item>
+        <item quantity="other">%1$d ट्याप सिंक हुन बाँकी। अहिले सिंक गर्नुहोस्</item>
+    </plurals>
+    <string name="syncing">सिंक हुँदै</string>
+    <string name="more_options">थप विकल्प</string>
+    <string name="todays_earnings">आजको कमाइ</string>
+    <string name="check_balance_mode">ब्यालेन्स जाँच मोड</string>
+    <string name="demo_drive">डेमो ड्राइभ</string>
+    <string name="end_trip_count">यात्रा अन्त्य (%1$d)</string>
+    <string name="end_shift">सिफ्ट अन्त्य</string>
+
+    <string name="banner_offline">अफलाइन। भाडा यही फोनमा सुरक्षित हुन्छ र पछि सिंक हुन्छ।</string>
+    <string name="banner_nfc_off">NFC बन्द छ। कार्ड पढ्न यसलाई खोल्नुहोस्।</string>
+    <string name="banner_no_nfc">यो फोनमा NFC रिडर छैन।</string>
+    <string name="banner_revoked">तपाईंको सञ्चालकले यो फोनलाई साइन आउट गर्नुभयो। सिफ्ट अन्त्य गरेर फेरि साइन इन गर्नुहोस्।</string>
+    <string name="banner_not_ready">भाडा लिनुअघि अनलाइन हुँदा एक पटक सिंक गर्नुहोस्।</string>
+    <string name="settings">सेटिङ</string>
+    <string name="sync_now">अहिले सिंक गर्नुहोस्</string>
+
+    <string name="near_stop">%1$s नजिक</string>
+    <string name="waiting_gps">GPS पर्खँदै…</string>
+    <string name="gps_ready">GPS तयार</string>
+    <string name="allow_location">लोकेसन अनुमति दिनुहोस्</string>
+    <string name="km_driven">%1$s कि.मि.</string>
+    <string name="on_board">%1$d जना सवार</string>
+    <string name="mode_charge">भाडा लिने</string>
+    <string name="mode_check">ब्यालेन्स जाँच</string>
+    <string name="balance_check_note">ब्यालेन्स जाँच: कुनै रकम काटिँदैन</string>
+    <string name="tap_card">कार्ड ट्याप गर्नुहोस्</string>
+    <string name="tap_hint">यात्रुले चढ्दा र ओर्लँदा दुवै पटक ट्याप गर्छन्</string>
+
+    <string name="welcome_aboard">स्वागत छ</string>
+    <string name="boarded_at">%1$s बाट चढ्नुभयो</string>
+    <string name="balance_value">ब्यालेन्स %1$s</string>
+    <string name="tap_again_off">ओर्लँदा फेरि ट्याप गर्नुहोस्</string>
+    <string name="km_value">%1$s कि.मि.</string>
+    <string name="fare_route">%1$s → %2$s</string>
+    <string name="unknown_stop">बाटोमा</string>
+    <string name="discount_pill">%1$s −%2$d%%</string>
+    <string name="low_balance_topup">ब्यालेन्स कम छ, कृपया टप अप गर्नुहोस्</string>
+    <string name="not_allowed">अनुमति छैन</string>
+    <string name="reject_unregistered">कार्ड दर्ता भएको छैन। पहिले टप-अप काउन्टरमा दर्ता गर्नुहोस्।</string>
+    <string name="reject_blocked">कार्ड रोकिएको छ। यात्रुलाई टप-अप काउन्टरमा जान भन्नुहोस्।</string>
+    <string name="reject_low_balance">ब्यालेन्स धेरै कम (%1$s)। कृपया टप अप गर्नुहोस्।</string>
+    <string name="reject_offline_cap">यो कार्डमा आज धेरै अफलाइन यात्रा भइसके।</string>
+    <string name="tag_blocked">रोकिएको</string>
+    <string name="tag_unregistered">कार्ड अझै दर्ता भएको छैन</string>
+    <string name="unnamed_passenger">यात्रु</string>
+    <string name="passenger_regular">सामान्य</string>
+    <string name="passenger_student">विद्यार्थी</string>
+    <string name="passenger_senior">ज्येष्ठ नागरिक</string>
+    <string name="passenger_anonymous">बेनामी</string>
+
+    <string name="end_trip_title">यात्रा यहीँ अन्त्य गर्ने?</string>
+    <plurals name="end_trip_body">
+        <item quantity="one">यहाँ %1$d खुला यात्रा बन्द गरी अहिलेसम्म चलेको दूरीको भाडा लिनुहोस्।</item>
+        <item quantity="other">यहाँ %1$d खुला यात्रा बन्द गरी प्रत्येकको अहिलेसम्म चलेको दूरीको भाडा लिनुहोस्।</item>
+    </plurals>
+    <string name="end_trip">यात्रा अन्त्य</string>
+    <plurals name="end_trip_done">
+        <item quantity="one">%1$d यात्रा बन्द · %2$s</item>
+        <item quantity="other">%1$d यात्रा बन्द · %2$s</item>
+    </plurals>
+    <string name="cancel">रद्द गर्नुहोस्</string>
+    <string name="end_shift_title">सिफ्ट अन्त्य गर्ने?</string>
+    <string name="end_shift_body">यसले फोन साइन आउट गर्छ। अर्को कन्डक्टरले डिभाइस कोडले फेरि साइन इन गर्नुहुन्छ।</string>
+    <string name="end_shift_blocked">सिफ्ट अन्त्य गर्नुअघि बाँकी ट्यापहरू सिंक गर्नुहोस्।</string>
+
+    <string name="back">पछाडि</string>
+    <string name="collected_today">आज उठेको</string>
+    <string name="rides">यात्रा</string>
+    <string name="average_fare">औसत भाडा</string>
+    <string name="by_hour">घण्टा अनुसार</string>
+    <string name="last_sync">अन्तिम सिंक %1$s</string>
+    <string name="never_synced">कहिल्यै सिंक भएको छैन</string>
+    <string name="earnings_note">यो फोनमा रेकर्ड भएका भाडा। सिंकपछि मालिक र चालकले EkTap ड्यासबोर्डमा उही जम्मा देख्नुहुन्छ।</string>
+</resources>
