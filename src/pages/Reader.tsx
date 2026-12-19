@@ -1,10 +1,11 @@
 import { Link } from 'react-router';
+import { APP_DOWNLOAD_URL, APP_VERSION } from '../appDownload';
 import { card, filledButton, pageTitle } from '../ui';
 
 const SETUP = [
   [
     'Install the EkTap Conductor app',
-    'On an Android phone with NFC. Your bus company gives you the app.',
+    'Download it above on an Android phone with NFC, then open the file to install it.',
   ],
   [
     'Enter the conductor code',
@@ -36,6 +37,27 @@ export function Reader() {
           Passengers tap their EkTap card on it to start and stop a ride.
         </p>
       </div>
+
+      <section className="flex flex-col gap-6 rounded-3xl bg-linear-135 from-[#0b57d0] to-[#1a73e8] p-6 text-white sm:flex-row sm:items-center sm:justify-between sm:p-8">
+        <div className="space-y-1">
+          <h2 className="text-2xl font-medium">Download EkTap Conductor</h2>
+          <p className="text-white/85">
+            Android 8 or newer, with NFC · version {APP_VERSION.slice(1)} · about 20 MB
+          </p>
+          <p className="text-sm text-white/85">
+            Android may ask you to allow installs from your browser the first time.
+          </p>
+        </div>
+        <a
+          href={APP_DOWNLOAD_URL}
+          className="inline-flex h-12 shrink-0 items-center justify-center gap-2 rounded-full bg-white px-6 font-medium whitespace-nowrap text-[#0b57d0] transition hover:bg-white/90"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 fill-current">
+            <path d="M5 20h14v-2H5v2Zm7-3 6-6-1.41-1.41L13 13.17V4h-2v9.17L7.41 9.59 6 11l6 6Z" />
+          </svg>
+          Download the app
+        </a>
+      </section>
 
       <section className="space-y-4">
         <h2 className="text-2xl font-normal">Set up a phone</h2>

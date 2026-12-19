@@ -1,5 +1,6 @@
 import { Link } from 'react-router';
 import type { Role } from '../../shared/roles';
+import { APP_DOWNLOAD_URL } from '../appDownload';
 import { useRole } from '../auth/useRole';
 import { KATHMANDU_VALLEY_DIESEL_PETROL, TIER_DISCOUNT_PERCENT } from '../../shared/fares';
 import { PAISA_PER_RUPEE } from '../../shared/money';
@@ -78,6 +79,9 @@ export function Home() {
                 {HOME_PAGE[role].label}
               </Link>
             )}
+            <a href={APP_DOWNLOAD_URL} className={outlinedButton}>
+              Download conductor app
+            </a>
             <Link to="/reader" className={outlinedButton}>
               How it works on the bus
             </Link>
