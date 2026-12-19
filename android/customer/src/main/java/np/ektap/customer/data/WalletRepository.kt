@@ -1,7 +1,7 @@
 package np.ektap.customer.data
 
-import android.content.Context
-import kotlinx.coroutines.flow.Flow
+import com.clerk.api.Clerk
+import com.clerk.api.network.serialization.ClerkResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -12,53 +12,25 @@ import okhttp3.OkHttpClient
 import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.kotlinx.serialization.asConverterFactory
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/** The sign-in has ended (signed out elsewhere, or the refresh token expired). */
+/** Nobody is signed in any more. */
 class SignedOutException : Exception()
 
-class WalletRepository(context: Context) {
+class WalletRepository {
     private val json = Json { ignoreUnknownKeys = true; explicitNulls = false }
     private val http = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
-    private val auth = SupabaseAuth(http, json)
-    private val store = SessionStore(context, json)
     private val api: WalletApi = Retrofit.Builder()
         .baseUrl(Config.API_URL)
         .client(http)
         .addConverterFactory(json.asConverterFactory("application/json".toMediaType()))
         .build()
         .create(WalletApi::class.java)
-
-    val session: Flow<Session?> = store.session
-
-    suspend fun signIn(email: String, password: String) = store.save(auth.signIn(email, password))
-
-    /** False when Supabase wants the email confirmed before the first sign-in. */
-    suspend fun signUp(email: String, password: String): Boolean {
-        val session = auth.signUp(email, password) ?: return false
-        store.save(session)
-        return true
-    }
-
-    suspend fun googleEnabled(): Boolean = auth.googleEnabled()
-
-    /** The URL to open in the browser for Google sign-in. */
-    suspend fun startGoogle(): String {
-        val pkce = Pkce.create()
-        store.saveVerifier(pkce.verifier)
-        return auth.googleUrl(pkce.challenge)
-    }
-
-    suspend fun finishGoogle(code: String) {
-        val verifier = store.takeVerifier() ?: throw AuthException("flow_state_not_found")
-        store.save(auth.exchangeCode(code, verifier))
-    }
-
-    suspend fun signOut() = store.clear()
 
     suspend fun wallet(): Wallet = signedIn { api.wallet(it) }
 
@@ -68,22 +40,13 @@ class WalletRepository(context: Context) {
     suspend fun topUp(cardId: String, amountPaisa: Long, requestId: String = UUID.randomUUID().toString()): Long =
         signedIn { api.topUp(it, TopUpRequest(cardId, amountPaisa, requestId)) }.balancePaisa
 
-    /** Calls with the access token; on 401 refreshes it once and calls again. */
+    /** Calls with the signed-in passenger's Clerk session token. */
     private suspend fun <T> signedIn(call: suspend (String) -> T): T {
-        val session = store.current() ?: throw SignedOutException()
-        try {
-            return call("Bearer ${session.accessToken}")
-        } catch (e: HttpException) {
-            if (e.code() != 401) throw e
+        val token = when (val result = Clerk.auth.getToken()) {
+            is ClerkResult.Success -> result.value
+            is ClerkResult.Failure -> throw if (Clerk.session == null) SignedOutException() else IOException("no token")
         }
-        val fresh = try {
-            auth.refresh(session.refreshToken)
-        } catch (e: AuthException) {
-            store.clear()
-            throw SignedOutException()
-        }
-        store.save(fresh.copy(email = fresh.email.ifEmpty { session.email }))
-        return call("Bearer ${fresh.accessToken}")
+        return call("Bearer $token")
     }
 
     /** The server's error code, such as UNKNOWN_CARD, from an error response. */
