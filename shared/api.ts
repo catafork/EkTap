@@ -130,6 +130,11 @@ export type PhoneCard = {
   /** Always null: no card carries a name. */
   passengerName: null;
   balancePaisa: number;
+  /**
+   * Whether the card may go below zero, down to rules.negativeLimitPaisa. Only a
+   * card that money was once put on may. Any other must hold the fare already.
+   */
+  canOwe: boolean;
   blocked: boolean;
   updatedAt: string;
 };
@@ -139,6 +144,14 @@ export type StateResponse = {
   /** Send this back as `since` next time. */
   serverTime: string;
   bus: { id: string; plate: string; operatorName: string };
+  /** The driver who signed in on this phone. */
+  driver: {
+    name: string;
+    /** The driver's part of a fare on this bus now, after any daily fuel money. */
+    driverPercent: number;
+    /** Paid trips that began today in Nepal, on every phone of this driver, as the owner sees them. */
+    today: { trips: number; farePaisa: number; driverPaisa: number };
+  };
   route: {
     id: string;
     name: string;

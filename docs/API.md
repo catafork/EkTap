@@ -128,9 +128,9 @@ The vehicles a driver may work on: all those of the driver's operator.
 [
   {
     "id": "DEMO-BUS-1",
-    "plate": "DEMO Kha 2001",
-    "routeName": "Demo route 1",
-    "operatorName": "Koshi Fleet"
+    "plate": "Ba 0 Kha 2001",
+    "routeName": "Kalanki to Ratnapark",
+    "operatorName": "Ring Road Fleet"
   }
 ]
 ```
@@ -156,7 +156,7 @@ shift, and each shift gets a new token. Wages go to the driver whose code it is.
 {
   "token": "pY3v...43 characters",
   "deviceId": "kq0Zr3T1x8uWm5nB7cVd2A",
-  "bus": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001", "routeName": "Demo route 1" }
+  "bus": { "id": "DEMO-BUS-1", "plate": "Ba 0 Kha 2001", "routeName": "Kalanki to Ratnapark" }
 }
 ```
 
@@ -182,10 +182,15 @@ Everything a phone needs to take fares offline.
 ```json
 {
   "serverTime": "2026-12-19T10:00:00.000Z",
-  "bus": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001", "operatorName": "Koshi Fleet" },
+  "bus": { "id": "DEMO-BUS-1", "plate": "Ba 0 Kha 2001", "operatorName": "Ring Road Fleet" },
+  "driver": {
+    "name": "Ram",
+    "driverPercent": 30,
+    "today": { "trips": 2, "farePaisa": 3700, "driverPaisa": 1110 }
+  },
   "route": {
     "id": "DEMO-R1",
-    "name": "Demo route 1",
+    "name": "Kalanki to Ratnapark",
     "stops": [
       {
         "id": "DEMO-R1-1",
@@ -213,12 +218,35 @@ Everything a phone needs to take fares offline.
       "passengerType": "regular",
       "passengerName": null,
       "balancePaisa": 20000,
+      "canOwe": true,
       "blocked": false,
       "updatedAt": "2026-12-19T09:58:12.000Z"
     }
   ]
 }
 ```
+
+`canOwe` says whether a card may go below zero, down to
+`rules.negativeLimitPaisa`. It is `true` once money has been put on the card: an
+online, demo or cash top-up, or the balance of a lost card. A fare that was given
+back does not count. When it is `false`, let the card board only if it already
+holds the fare, or every new card is a free ride.
+
+The phone has to hold to this, as it works without internet. The server never
+refuses a ride in `POST /api/sync/events` for it: that ride already happened.
+
+A card is sent again when its first top-up makes `canOwe` `true`. A phone that
+first synced with an older app has cards without `canOwe`. Sync once without
+`since` after the update to get it for all of them.
+
+`driver` is about the driver who signed in, not only this phone:
+
+- `name` is the name their owner gave them.
+- `driverPercent` is their part of a fare on this bus now. A daily fuel amount, if
+  the owner set one, comes off the fares first.
+- `today` adds up the paid trips that began today in Nepal, on every phone of this
+  driver. It is the same as `byDriver` in `GET /api/owner/summary`. Taps that a
+  phone has not uploaded yet are not in it.
 
 ### GET /api/sync/card/:uid
 
@@ -243,6 +271,7 @@ those 24 hours it may still have taps to upload.
   "passengerType": "regular",
   "passengerName": null,
   "balancePaisa": 20000,
+  "canOwe": true,
   "blocked": false,
   "updatedAt": "2026-12-19T09:58:12.000Z"
 }
@@ -354,10 +383,10 @@ replace the old one. Trips that are still open are not sent.
       "startedAt": "2026-12-19T03:15:00.000Z",
       "endedAt": "2026-12-19T03:40:00.000Z",
       "settledAt": "2026-12-19T09:58:12.000Z",
-      "operator": { "id": "KOSHI-FLEET", "name": "Koshi Fleet" },
-      "vehicle": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001" },
+      "operator": { "id": "KOSHI-FLEET", "name": "Ring Road Fleet" },
+      "vehicle": { "id": "DEMO-BUS-1", "plate": "Ba 0 Kha 2001" },
       "driver": { "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10", "name": "Sita" },
-      "route": { "id": "DEMO-R1", "name": "Demo route 1" },
+      "route": { "id": "DEMO-R1", "name": "Kalanki to Ratnapark" },
       "distanceMetres": 4000,
       "fullFarePaisa": 2400,
       "discountPaisa": 1100,
@@ -372,7 +401,7 @@ replace the old one. Trips that are still open are not sent.
   "totals": {
     "cardMoneyPaisa": 41700,
     "heldTopUpsPaisa": 0,
-    "operators": [{ "id": "KOSHI-FLEET", "name": "Koshi Fleet", "owedPaisa": 910 }],
+    "operators": [{ "id": "KOSHI-FLEET", "name": "Ring Road Fleet", "owedPaisa": 910 }],
     "drivers": [
       {
         "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10",
@@ -431,7 +460,7 @@ One trip with its taps and every ledger entry for it, oldest first.
       "createdAt": "2026-12-19T09:58:12.000Z",
       "entries": [
         { "account": "CARD_FLOAT", "holder": "04DE000000000002", "amountPaisa": -1300 },
-        { "account": "OPERATOR_PAYABLE", "holder": "Koshi Fleet", "amountPaisa": 910 },
+        { "account": "OPERATOR_PAYABLE", "holder": "Ring Road Fleet", "amountPaisa": 910 },
         { "account": "DRIVER_PAYABLE", "holder": "Sita", "amountPaisa": 390 }
       ]
     }
@@ -733,7 +762,7 @@ Every payout, the newest first.
       "id": "b7a0c1f2-6d1e-4b5c-8f0a-2e9d3c4b5a61",
       "day": "2026-12-18",
       "payee": { "type": "DRIVER", "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10", "name": "Sita" },
-      "operator": { "id": "KOSHI-FLEET", "name": "Koshi Fleet" },
+      "operator": { "id": "KOSHI-FLEET", "name": "Ring Road Fleet" },
       "amountPaisa": 126000,
       "status": "SENT",
       "simulated": true,
@@ -774,8 +803,8 @@ paid is here again with the difference, which can be negative.
     {
       "tripId": "Zk3v9TqLw0aXe7RbYc1NhQ",
       "startedAt": "2026-12-18T03:15:00.000Z",
-      "plate": "DEMO Kha 2001",
-      "routeName": "Demo route 1",
+      "plate": "Ba 0 Kha 2001",
+      "routeName": "Kalanki to Ratnapark",
       "distanceMetres": 4000,
       "farePaisa": 2400,
       "sharePaisa": 720
@@ -797,7 +826,7 @@ times are in Nepal.
 
 ```csv
 Trip,Began (Nepal time),Plate,Route,Distance (km),Fare (Rs),Share (Rs)
-"Zk3v9TqLw0aXe7RbYc1NhQ",2026-12-18 09:00,"DEMO Kha 2001","Demo route 1",4.000,24.00,7.20
+"Zk3v9TqLw0aXe7RbYc1NhQ",2026-12-18 09:00,"Ba 0 Kha 2001","Kalanki to Ratnapark",4.000,24.00,7.20
 "Total",,,,,,7.20
 ```
 
@@ -878,7 +907,7 @@ Every operator, in id order.
   "items": [
     {
       "id": "KOSHI-FLEET",
-      "name": "Koshi Fleet",
+      "name": "Ring Road Fleet",
       "status": "APPROVED",
       "ownerId": "5e0c8a2e-6f0b-4c39-9d8e-0d3f7a1b2c4d",
       "ownerEmail": "koshi.owner@ektap.test",
@@ -968,7 +997,7 @@ Every route, in id order, without its stops.
 
 ```json
 {
-  "items": [{ "id": "DEMO-R1", "name": "Demo route 1", "fareRegion": "KATHMANDU_VALLEY" }],
+  "items": [{ "id": "DEMO-R1", "name": "Kalanki to Ratnapark", "fareRegion": "KATHMANDU_VALLEY" }],
   "nextCursor": null
 }
 ```
@@ -1329,14 +1358,14 @@ Flags, the newest first.
         "minutes": 10,
         "taps": [
           { "at": "2026-12-19T09:00:00.000Z", "type": "ON", "lat": 26.45, "lng": 87.27, "plate": "DEMO Ko 1001", "phoneId": "kX2v9Qw1Zr7Tn4Lm8Pb3Yc" },
-          { "at": "2026-12-19T09:10:00.000Z", "type": "ON", "lat": 27.7, "lng": 85.3, "plate": "DEMO Kha 2001", "phoneId": "aB3d5Fg7Hj9Kl2Mn4Pq6Rs" }
+          { "at": "2026-12-19T09:10:00.000Z", "type": "ON", "lat": 27.7, "lng": 85.3, "plate": "Ba 0 Kha 2001", "phoneId": "aB3d5Fg7Hj9Kl2Mn4Pq6Rs" }
         ]
       },
       "card": { "uid": "04A22B1C5D8001", "status": "ACTIVE" },
       "phone": {
         "id": "aB3d5Fg7Hj9Kl2Mn4Pq6Rs",
         "status": "ACTIVE",
-        "plate": "DEMO Kha 2001",
+        "plate": "Ba 0 Kha 2001",
         "driverName": "Ram"
       },
       "createdAt": "2026-12-19T09:12:00.000Z",
@@ -1490,7 +1519,7 @@ The totals.
   "rows": [
     {
       "month": "2026-12",
-      "operator": { "id": "KOSHI-FLEET", "name": "Koshi Fleet" },
+      "operator": { "id": "KOSHI-FLEET", "name": "Ring Road Fleet" },
       "tier": "STUDENT",
       "trips": 2,
       "fullFarePaisa": 4800,
@@ -1520,11 +1549,11 @@ month as both `from` and `to`, with its operator and tier.
     {
       "tripId": "Vt3kQ9xZ1mB7cD5fG2hJ8w",
       "month": "2026-12",
-      "operator": { "id": "KOSHI-FLEET", "name": "Koshi Fleet" },
+      "operator": { "id": "KOSHI-FLEET", "name": "Ring Road Fleet" },
       "tier": "STUDENT",
       "startedAt": "2026-12-19T09:30:00.000Z",
-      "plate": "DEMO Kha 2001",
-      "routeName": "Demo route 1",
+      "plate": "Ba 0 Kha 2001",
+      "routeName": "Kalanki to Ratnapark",
       "distanceMetres": 4000,
       "fullFarePaisa": 2400,
       "discountPaisa": 1100,
@@ -1718,8 +1747,8 @@ while a ride is open.
       "status": "CLOSED",
       "startedAt": "2026-12-19T03:15:00.000Z",
       "endedAt": "2026-12-19T03:40:00.000Z",
-      "route": { "id": "DEMO-R1", "name": "Demo route 1" },
-      "plate": "DEMO Kha 2001",
+      "route": { "id": "DEMO-R1", "name": "Kalanki to Ratnapark" },
+      "plate": "Ba 0 Kha 2001",
       "distanceMetres": 7000,
       "fullFarePaisa": 3300,
       "discountPaisa": 1500,
@@ -1940,7 +1969,7 @@ The owner's operators. The other routes take an `operatorId` from here.
 ```json
 {
   "items": [
-    { "id": "KOSHI-FLEET", "name": "Koshi Fleet", "status": "APPROVED", "ownerPercent": 70 }
+    { "id": "KOSHI-FLEET", "name": "Ring Road Fleet", "status": "APPROVED", "ownerPercent": 70 }
   ],
   "nextCursor": null
 }
@@ -1956,7 +1985,7 @@ Every route, to choose one for a vehicle. Routes are shared by all operators.
 - **Errors:** none of its own
 
 ```json
-{ "items": [{ "id": "DEMO-R1", "name": "Demo route 1" }], "nextCursor": null }
+{ "items": [{ "id": "DEMO-R1", "name": "Kalanki to Ratnapark" }], "nextCursor": null }
 ```
 
 ### GET /api/owner/vehicles
@@ -1974,10 +2003,10 @@ The owner's vehicles, retired ones too.
     {
       "id": "DEMO-BUS-1",
       "operatorId": "KOSHI-FLEET",
-      "plate": "DEMO Kha 2001",
+      "plate": "Ba 0 Kha 2001",
       "kind": "BUS",
       "routeId": "DEMO-R1",
-      "routeName": "Demo route 1",
+      "routeName": "Kalanki to Ratnapark",
       "status": "ACTIVE",
       "dailyLeasePaisa": 250000
     }
@@ -2071,7 +2100,7 @@ paisa that does not divide goes to the owner.
     {
       "id": "2f5b8f0e-3c0b-4d0e-9b0a-7c8d9e0f1a2b",
       "operatorId": "KOSHI-FLEET",
-      "vehicle": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001" },
+      "vehicle": { "id": "DEMO-BUS-1", "plate": "Ba 0 Kha 2001" },
       "ownerPercent": 60,
       "driverPercent": 40,
       "dailyFuelPaisa": 300000,
@@ -2180,7 +2209,7 @@ new one for each shift.
     {
       "id": "kq0Zr3T1x8uWm5nB7cVd2A",
       "driver": { "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10", "name": "Sita" },
-      "vehicle": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001" },
+      "vehicle": { "id": "DEMO-BUS-1", "plate": "Ba 0 Kha 2001" },
       "status": "ACTIVE",
       "pairedAt": "2026-12-19T03:10:00.000Z",
       "lastSyncAt": "2026-12-19T09:58:12.000Z",
@@ -2277,7 +2306,7 @@ that is. Revoke a phone to take it off the list.
   "byVehicle": [
     {
       "id": "DEMO-BUS-1",
-      "plate": "DEMO Kha 2001",
+      "plate": "Ba 0 Kha 2001",
       "earningsPaisa": 250000,
       "ownerPaisa": 175000,
       "driverPaisa": 75000,
@@ -2302,7 +2331,7 @@ that is. Revoke a phone to take it off the list.
     {
       "id": "kq0Zr3T1x8uWm5nB7cVd2A",
       "driver": { "id": "c1f0a7de-5b1c-4f43-8f55-2f6f1f0c9e10", "name": "Sita" },
-      "vehicle": { "id": "DEMO-BUS-1", "plate": "DEMO Kha 2001" },
+      "vehicle": { "id": "DEMO-BUS-1", "plate": "Ba 0 Kha 2001" },
       "lastSyncAt": "2026-12-19T06:30:00.000Z",
       "silentMinutes": 210,
       "openTrips": 2
@@ -2345,7 +2374,7 @@ number, as a comparison over two days says little.
       "vehicles": [
         {
           "id": "DEMO-BUS-1",
-          "plate": "DEMO Kha 2001",
+          "plate": "Ba 0 Kha 2001",
           "dailyLeasePaisa": 250000,
           "daysWithData": 5,
           "incomePaisa": 3000000,

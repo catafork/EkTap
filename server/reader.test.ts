@@ -1,10 +1,18 @@
 import { eq } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
-import type { TapEvent, TapType } from '../shared/api.js';
+import type {
+  OwnerSummary,
+  PhoneCard,
+  StateResponse,
+  TapEvent,
+  TapType,
+} from '../shared/api.js';
+import { nepalDay, nepalDayStart } from '../shared/nepalTime.js';
 import { SIGN_IN_MAX_WRONG_TRIES } from './config.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
 import {
   anomalies,
+  cardReplacements,
   cards,
   devices,
   drivers,
@@ -15,7 +23,7 @@ import {
 } from './db/schema.js';
 import { driverPayablePaisa, postTransaction } from './ledger.js';
 import { closeForgottenTrips } from './reader.js';
-import { balance, driverIdOf, earned, pair, startTestApi, sync, tapAt, unbalancedTransactions } from './testApi.js';
+import { as, balance, driverIdOf, earned, pair, startTestApi, sync, tapAt, unbalancedTransactions } from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const [REGULAR, STUDENT, , BLOCKED] = DEMO_CARDS;
@@ -46,8 +54,8 @@ describe('pairing', () => {
     const { call } = await start();
     const buses = await (await call('/auth/buses?code=demo01')).json();
     expect(buses).toEqual([
-      { id: 'DEMO-BUS-1', plate: 'DEMO Kha 2001', routeName: 'Demo route 1', operatorName: 'Koshi Fleet' },
-      { id: 'DEMO-BUS-2', plate: 'DEMO Kha 2002', routeName: 'Demo route 2', operatorName: 'Koshi Fleet' },
+      { id: 'DEMO-BUS-1', plate: 'Ba 0 Kha 2001', routeName: 'Kalanki to Ratnapark', operatorName: 'Ring Road Fleet' },
+      { id: 'DEMO-BUS-2', plate: 'Ba 0 Kha 2002', routeName: 'Ratnapark to Kalanki', operatorName: 'Ring Road Fleet' },
     ]);
     expect(await (await call('/auth/buses?code=NOPE')).json()).toEqual([]);
   });
@@ -55,7 +63,7 @@ describe('pairing', () => {
   it('pairs a phone and refuses a bus of another operator', async () => {
     const { call } = await start();
     const paired = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
-    expect(paired.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'DEMO Kha 2001', routeName: 'Demo route 1' });
+    expect(paired.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'Ba 0 Kha 2001', routeName: 'Kalanki to Ratnapark' });
     const res = await call('/auth/device', {
       method: 'POST',
       body: JSON.stringify({ code: DEMO_PAIRING_CODE, busId: 'DEMO-TEMPO-1', conductorName: 'Ram' }),
@@ -79,7 +87,7 @@ describe('state and cards', () => {
     const { call } = await start();
     const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const state: any = await (await call('/sync/state', { token })).json();
-    expect(state.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'DEMO Kha 2001', operatorName: 'Koshi Fleet' });
+    expect(state.bus).toEqual({ id: 'DEMO-BUS-1', plate: 'Ba 0 Kha 2001', operatorName: 'Ring Road Fleet' });
     expect(state.route.stops[0]).toMatchObject({ seq: 1, name: 'Kalanki', kmFromStart: 0 });
     expect(state.route.stops).toHaveLength(10);
     expect(state.fareTable.slabs[0]).toEqual({ upToKm: 5, farePaisa: 2400 });
@@ -101,6 +109,140 @@ describe('state and cards', () => {
     expect(card).toMatchObject({ uid: REGULAR.tagSerial, passengerType: 'regular', balancePaisa: 20000 });
     expect(card.passengerName).toBeNull();
     expect((await call('/sync/card/FFFF', { token })).status).toBe(404);
+  });
+});
+
+describe('canOwe', () => {
+  const NEW_UID = '04CC000000000001';
+
+  /** A bus phone, and a card registered without any money. */
+  async function startWithNewCard() {
+    const { db, call } = await start();
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const admin = as(call, 'admin');
+    await admin('POST', '/cards', { uid: NEW_UID, tier: 'REGULAR', openingBalancePaisa: 0 });
+    const state = async (since = '') =>
+      (await (await call(`/sync/state?since=${since}`, { token })).json()) as StateResponse;
+    /** What both routes say about a card. They must always agree. */
+    const seen = async (uid: string) => {
+      const card = (await (await call(`/sync/card/${uid}`, { token })).json()) as PhoneCard;
+      expect((await state()).cards.find((one) => one.uid === uid)).toEqual(card);
+      return card;
+    };
+    return { db, call, token, admin, state, seen };
+  }
+
+  it('is false for a new card, whose ride is still accepted', async () => {
+    const { call, token, seen } = await startWithNewCard();
+    expect(await seen(NEW_UID)).toMatchObject({ canOwe: false, balancePaisa: 0 });
+    const { results } = await sync(call, token, [tap('ON', NEW_UID, 0), tap('OFF', NEW_UID, 4)]);
+    expect(results.map((result) => result.status)).toEqual(['accepted', 'accepted']);
+    expect(await seen(NEW_UID)).toMatchObject({ canOwe: false, balancePaisa: -2400 });
+  });
+
+  it('becomes true with the first top-up, and the next sync says so', async () => {
+    const { db, admin, state, seen } = await startWithNewCard();
+    expect((await seen(REGULAR.tagSerial)).canOwe).toBe(true);
+    // As if every card had changed long ago, so that a sync has nothing to send.
+    await db.update(cards).set({ updatedAt: new Date('2026-01-01') });
+    const { serverTime } = await state();
+    expect((await state(serverTime)).cards).toEqual([]);
+
+    const cash = { amountPaisa: 10_000, requestId: crypto.randomUUID() };
+    expect((await admin('POST', `/cards/${NEW_UID}/cash-top-up`, cash)).status).toBe(201);
+    expect((await state(serverTime)).cards).toMatchObject([
+      { uid: NEW_UID, canOwe: true, balancePaisa: 10_000 },
+    ]);
+  });
+
+  it('stays true once the money is spent', async () => {
+    const { call, token, seen } = await startWithNewCard();
+    const { tagSerial } = DEMO_CARDS[2];
+    await sync(call, token, [
+      tap('ON', tagSerial, 0),
+      tap('OFF', tagSerial, 40),
+      tap('ON', tagSerial, 40),
+      tap('OFF', tagSerial, 80),
+    ]);
+    expect(await seen(tagSerial)).toMatchObject({ canOwe: true, balancePaisa: 3000 - 2 * 2500 });
+  });
+
+  it('is false when the only money that came in is a reversed fare', async () => {
+    const { db, call, token, seen } = await startWithNewCard();
+    const on = tap('ON', NEW_UID, 0);
+    await sync(call, token, [on]);
+    await closeForgottenTrips(db, new Date(Date.parse(on.deviceTs) + 13 * 60 * 60_000));
+    expect((await seen(NEW_UID)).balancePaisa).toBe(-5000);
+    await sync(call, token, [tap('CANCEL', NEW_UID, 0)]);
+    const [card] = await db.select().from(cards).where(eq(cards.tagSerial, NEW_UID));
+    const moved = await db.select().from(ledgerEntries).where(eq(ledgerEntries.cardId, card.id));
+    expect(moved.map((entry) => entry.amountPaisa).sort((a, b) => a - b)).toEqual([-5000, 5000]);
+    expect(await seen(NEW_UID)).toMatchObject({ canOwe: false, balancePaisa: 0 });
+  });
+
+  it('is true for a card that got the balance of a lost one', async () => {
+    const { db, admin, seen } = await startWithNewCard();
+    const uid = '04CC000000000002';
+    const lost = `/cards/${REGULAR.tagSerial}/replace`;
+    const { body } = await admin<{ id: string }>('POST', lost, { newCardUid: uid });
+    expect((await seen(uid)).canOwe).toBe(false);
+    await db.update(cardReplacements).set({ moveAfter: new Date() });
+    await admin('POST', `/replacements/${body.id}/move-balance`);
+    expect(await seen(uid)).toMatchObject({ canOwe: true, balancePaisa: 20_000 });
+  });
+});
+
+describe('the driver in the state', () => {
+  it('adds up one driver on two phones, the same as the owner sees', async () => {
+    const { call } = await start();
+    const first = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const second = await pair(call, 'DEMO-BUS-2', DEMO_PAIRING_CODE);
+    const tempo = await pair(call, 'DEMO-TEMPO-1', DEMO_TEMPO_PAIRING_CODE);
+    const driverOn = async ({ token }: { token: string }) =>
+      ((await (await call('/sync/state', { token })).json()) as StateResponse).driver;
+    const nothing = { trips: 0, farePaisa: 0, driverPaisa: 0 };
+    expect(await driverOn(first)).toEqual({ name: 'Ram', driverPercent: 30, today: nothing });
+
+    const midnight = (nepalDayStart(nepalDay(new Date())) as Date).getTime();
+    const ride = (phone: { token: string }, uid: string, from: number, km: number) =>
+      sync(call, phone.token, [
+        tapAt(new Date(from), 'ON', uid, 0),
+        tapAt(new Date(from + 1000), 'OFF', uid, km),
+      ]);
+    // One second before midnight in Nepal is yesterday, though it ended today.
+    await ride(first, REGULAR.tagSerial, midnight - 1000, 18);
+    expect((await driverOn(first)).today).toEqual(nothing);
+    await ride(first, REGULAR.tagSerial, midnight, 4);
+    await ride(second, STUDENT.tagSerial, midnight, 4);
+    // Still on board, so nobody has paid yet.
+    await sync(call, second.token, [tapAt(new Date(midnight + 2000), 'ON', REGULAR.tagSerial, 0)]);
+
+    const ram = {
+      name: 'Ram',
+      driverPercent: 30,
+      today: { trips: 2, farePaisa: 2400 + 1300, driverPaisa: 720 + 390 },
+    };
+    expect(await driverOn(first)).toEqual(ram);
+    expect(await driverOn(second)).toEqual(ram);
+    expect(await driverOn(tempo)).toEqual({ name: 'Sita', driverPercent: 30, today: nothing });
+    const { body } = await as(call, 'koshiOwner')<OwnerSummary>('GET', '/summary');
+    expect(body.byDriver).toMatchObject([
+      { name: ram.name, trips: 2, earningsPaisa: 3700, driverPaisa: 1110 },
+    ]);
+  });
+
+  it('has the split in force now for the bus it is on', async () => {
+    const { call } = await start();
+    const first = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const second = await pair(call, 'DEMO-BUS-2', DEMO_PAIRING_CODE);
+    const percentOn = async ({ token }: { token: string }) =>
+      ((await (await call('/sync/state', { token })).json()) as StateResponse).driver.driverPercent;
+    const owner = as(call, 'koshiOwner');
+    const rule = { operatorId: 'KOSHI-FLEET', vehicleId: 'DEMO-BUS-1' };
+    await owner('POST', '/split-rules', { ...rule, ownerPercent: 60, driverPercent: 40 });
+    const startsAt = new Date(Date.now() + 60 * 60_000).toISOString();
+    await owner('POST', '/split-rules', { ...rule, ownerPercent: 50, driverPercent: 50, startsAt });
+    expect([await percentOn(first), await percentOn(second)]).toEqual([40, 30]);
   });
 });
 

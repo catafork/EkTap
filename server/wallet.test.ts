@@ -248,7 +248,7 @@ describe('the passenger app', () => {
     const { body } = await wallet<WalletOverview>('GET', '/');
     expect(body.cards[0].tier).toBe('REGULAR');
     expect(body.trips).toMatchObject([
-      { cardId: STUDENT.tagSerial, status: 'CLOSED', routeName: expect.any(String), operatorName: 'Koshi Fleet' },
+      { cardId: STUDENT.tagSerial, status: 'CLOSED', routeName: expect.any(String), operatorName: 'Ring Road Fleet' },
     ]);
   });
 
@@ -384,8 +384,8 @@ describe('reading', () => {
         status: 'CLOSED',
         startedAt: ride[0].deviceTs,
         endedAt: ride[1].deviceTs,
-        route: { id: 'DEMO-R1', name: 'Demo route 1' },
-        plate: 'DEMO Kha 2001',
+        route: { id: 'DEMO-R1', name: 'Kalanki to Ratnapark' },
+        plate: 'Ba 0 Kha 2001',
         distanceMetres: 7000,
         fullFarePaisa: 3300,
         discountPaisa: 1500,

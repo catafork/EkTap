@@ -95,28 +95,31 @@ export async function insertDemoData(db: Db, users: DemoUserIds): Promise<void> 
       .values([
         {
           id: TEMPO_OPERATOR,
-          name: 'Biratnagar Tempo (Solo)',
+          name: 'Maya Tempo (one owner)',
           ownerId: users.tempoOwner,
           status: 'APPROVED',
           isDemo: true,
         },
         {
           id: KOSHI_OPERATOR,
-          name: 'Koshi Fleet',
+          name: 'Ring Road Fleet',
           ownerId: users.koshiOwner,
           status: 'APPROVED',
           isDemo: true,
         },
       ])
-      .onConflictDoUpdate({ target: operators.id, set: { ownerId: sql`excluded.owner_id` } });
+      .onConflictDoUpdate({
+        target: operators.id,
+        set: { name: sql`excluded.name`, ownerId: sql`excluded.owner_id` },
+      });
 
     await tx
       .insert(drivers)
       .values([
-        { operatorId: KOSHI_OPERATOR, name: 'Demo driver (Koshi Fleet)', code: DEMO_PAIRING_CODE },
-        { operatorId: TEMPO_OPERATOR, name: 'Demo driver (Tempo)', code: DEMO_TEMPO_PAIRING_CODE },
+        { operatorId: KOSHI_OPERATOR, name: 'Ram', code: DEMO_PAIRING_CODE },
+        { operatorId: TEMPO_OPERATOR, name: 'Sita', code: DEMO_TEMPO_PAIRING_CODE },
       ])
-      .onConflictDoNothing();
+      .onConflictDoUpdate({ target: drivers.code, set: { name: sql`excluded.name` } });
 
     for (const operatorId of [TEMPO_OPERATOR, KOSHI_OPERATOR]) {
       if ((await tx.$count(splitRules, eq(splitRules.operatorId, operatorId))) > 0) continue;
@@ -137,31 +140,31 @@ export async function insertDemoData(db: Db, users: DemoUserIds): Promise<void> 
     await tx
       .insert(routes)
       .values([
-        { id: 'DEMO-R1', name: 'Demo route 1', fareRegion: DEMO_FARE_REGION },
-        { id: 'DEMO-R2', name: 'Demo route 2', fareRegion: DEMO_FARE_REGION },
+        { id: 'DEMO-R1', name: 'Kalanki to Ratnapark', fareRegion: DEMO_FARE_REGION },
+        { id: 'DEMO-R2', name: 'Ratnapark to Kalanki', fareRegion: DEMO_FARE_REGION },
       ])
-      .onConflictDoNothing();
+      .onConflictDoUpdate({ target: routes.id, set: { name: sql`excluded.name` } });
 
     await tx
       .insert(vehicles)
       .values([
         {
           id: 'DEMO-TEMPO-1',
-          plate: 'DEMO Ha 1001',
+          plate: 'Ba 0 Ha 1001',
           operatorId: TEMPO_OPERATOR,
           routeId: 'DEMO-R1',
           kind: 'TEMPO',
         },
         {
           id: 'DEMO-BUS-1',
-          plate: 'DEMO Kha 2001',
+          plate: 'Ba 0 Kha 2001',
           operatorId: KOSHI_OPERATOR,
           routeId: 'DEMO-R1',
           kind: 'BUS',
         },
         {
           id: 'DEMO-BUS-2',
-          plate: 'DEMO Kha 2002',
+          plate: 'Ba 0 Kha 2002',
           operatorId: KOSHI_OPERATOR,
           routeId: 'DEMO-R2',
           kind: 'BUS',

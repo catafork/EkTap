@@ -58,7 +58,7 @@ Invoke-RestMethod http://localhost:5173/api/health
 | `npm run preview` | Serves `dist/` with the real service worker |
 | `npm run db:generate` | Writes a migration from changes to `server/db/schema.ts` |
 | `npm run db:migrate` | Applies new migrations to `DATABASE_URL` |
-| `npm run db:seed` | Creates the demo logins and demo data. Safe to run again. |
+| `npm run db:seed` | Creates the demo logins and demo data. Safe to run again: it puts the demo names back and keeps the rest. |
 | `npm run card:unknown` | Lists unregistered cards that phones have tapped |
 | `npm run card:add 04:A2:2B:1C:5D:80:01 STUDENT 100` | Registers a card with Rs 100 paid in cash |
 
@@ -123,7 +123,7 @@ Tests run against PGlite, an in-memory Postgres, with the real migrations.
 ## Conductor phones
 
 The Android app in `android/` is the only reader. Its API is
-`server/reader.ts`. Sign in with a driver's code: `DEMO01` (Koshi Fleet) or
+`server/reader.ts`. Sign in with a driver's code: `DEMO01` (Ring Road Fleet) or
 `DEMO02` (the tempo). Every route is described in `docs/API.md`.
 
 - A tap-off closes only the trip opened by the same card, phone and bus run.
@@ -157,9 +157,15 @@ The seed creates `tempo.owner@ektap.test`, `koshi.owner@ektap.test`,
 
 ## Routes
 
-`/`, `/reader`, `/wallet`, `/owner`, `/admin` are empty placeholders.
-`/lab` is a working NFC round-trip test. See
-[the lab section](#lab) below.
+| Page | What it does |
+| --- | --- |
+| `/` | Says what EkTap is, with a route to tap through |
+| `/login` | Sign in, or make a passenger account |
+| `/reader` | For drivers: how to install the conductor app and start a shift. It reads no cards. |
+| `/wallet` | Passengers: cards and top-ups, trips, and applying for a student or senior fare |
+| `/owner` | Owners: the day's earnings, trips, buses, drivers and phones, the split, and payouts |
+| `/admin` | Admins: clearing, trips, anomalies, applications, top-ups, cards, companies, routes, fares, people, payouts, the Concession record and the audit log |
+| `/lab` | An NFC round-trip test. See [the lab section](#lab) below. |
 
 ## PWA
 
@@ -182,15 +188,9 @@ Firefox and Safari. The page says so when `NDEFReader` is missing.
 350 bytes needs an **NTAG215** (504 B) or larger. NTAG213 holds 144 B
 and the write will fail on it.
 
-## Not yet wired
-
-Dexie is in the plan but not installed. It lands with the first feature that
-needs it.
-
 ## Deploy
 
 Vercel. `vercel.json` sends `/api/*` to the Express app in `api/` and
 every other path to the SPA. Set the `.env` values as Vercel environment
 variables, except the `DEMO_` passwords, which only the seed script uses.
-`SUPABASE_SECRET_KEY` and `CARD_SIGNING_PRIVATE_KEY` are server-only and must never
-get a `VITE_` prefix.
+`SUPABASE_SECRET_KEY` is server-only and must never get a `VITE_` prefix.
