@@ -39,6 +39,7 @@ import {
 } from '../shared/fares.js';
 import type { FareTable } from '../shared/fares.js';
 import { splitFare } from '../shared/split.js';
+import { lookForAnomalies, rejectedTap, saveFindings } from './anomalies.js';
 import { saveUnknownCard, selectCards } from './cards.js';
 import {
   CARD_SYNC_OVERLAP_MS,
@@ -52,7 +53,6 @@ import {
 } from './config.js';
 import type { Db } from './db/client.js';
 import {
-  anomalies,
   cards,
   devices,
   drivers,
@@ -93,7 +93,7 @@ type ReaderDevice = {
 type Trip = typeof trips.$inferSelect;
 
 /** A tap with every field checked and the ones the server does not use left out. */
-type EventIn = Required<Omit<TapEvent, 'ts' | 'fare'>>;
+type EventIn = Required<Omit<TapEvent, 'ts'>>;
 
 export function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex');
@@ -142,6 +142,8 @@ export function parseEvent(raw: unknown): EventIn | null {
     lat,
     lng,
     deviceTs: e.deviceTs,
+    // Nobody is charged this, so a strange one is no reason to refuse the tap.
+    fare: typeof e.fare === 'number' && Number.isSafeInteger(e.fare) ? e.fare : null,
   };
 }
 
@@ -396,6 +398,7 @@ export async function applyEvent(
     tappedAt,
     clockWrong,
     needsReview: device.revokedAt !== null,
+    phoneFarePaisa: e.fare,
   };
 
   // Locked until this tap is committed, so one card's taps and charges happen one at a time.
@@ -495,20 +498,9 @@ function isServerTrouble(error: unknown): boolean {
   return typeof code === 'string' && !/^2[23]/.test(code);
 }
 
-/** Keep a tap we could not use, exactly as it was sent, for a person to look at. */
+/** Keep a tap we could not use, for a person to look at, and tell the phone to forget it. */
 async function rejectEvent(db: Db, device: ReaderDevice, raw: unknown, reason: string): Promise<TapResult> {
-  const event = JSON.stringify(raw);
-  await db
-    .insert(anomalies)
-    .values({
-      // The same for the same tap, so a resend is not saved twice.
-      id: createHash('sha256').update(`${device.id}:${event}`).digest('hex').slice(0, 32),
-      kind: 'REJECTED_EVENT',
-      deviceId: device.id,
-      // As text: jsonb refuses some strings that JSON allows.
-      details: { event, reason },
-    })
-    .onConflictDoNothing();
+  await saveFindings(db, [rejectedTap(device.id, JSON.stringify(raw), reason)]);
   const clientId = (raw as { clientId?: unknown } | null)?.clientId;
   return { clientId: typeof clientId === 'string' ? clientId : '', status: 'rejected' };
 }
@@ -686,11 +678,13 @@ export function readerRouter(db: Db): Router {
     const fares = await loadFareTables(db);
     const results: TapResult[] = [];
     const events: { raw: unknown; e: EventIn }[] = [];
+    let tapsAfterRevoked = 0;
     for (const item of raw as unknown[]) {
       const e = parseEvent(item);
       if (e === null) {
         results.push(await rejectEvent(db, device, item, 'malformed'));
       } else if (device.revokedAt !== null && Date.parse(e.deviceTs) >= device.revokedAt.getTime()) {
+        tapsAfterRevoked += 1;
         results.push(await rejectEvent(db, device, item, 'made after the phone was revoked'));
       } else {
         events.push({ raw: item, e });
@@ -699,17 +693,20 @@ export function readerRouter(db: Db): Router {
     // Oldest first, so a tap-off always follows its tap-on.
     events.sort((a, b) => Date.parse(a.e.deviceTs) - Date.parse(b.e.deviceTs));
     let staleClosed = 0;
+    const saved: string[] = [];
     for (const { raw: item, e } of events) {
       try {
         const applied = await db.transaction((tx) => applyEvent(tx, device, e, fares));
         results.push(applied.result);
         staleClosed += applied.staleClosed;
+        saved.push(e.clientId);
       } catch (error) {
         if (isServerTrouble(error)) throw error;
         console.error('tap rejected', error);
         results.push(await rejectEvent(db, device, item, String(causeOf(error).message)));
       }
     }
+    await lookForAnomalies(db, device, saved, tapsAfterRevoked);
     res.json({ results, staleClosed });
   });
 

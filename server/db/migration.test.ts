@@ -14,6 +14,7 @@ import { unbalancedTransactions } from '../testApi.js';
 import { FARE_TABLES } from '../../shared/fares.js';
 import { loadFareTables } from '../fareTables.js';
 import {
+  anomalies,
   cards,
   devices,
   drivers,
@@ -43,6 +44,8 @@ const OLD_ROWS = `
   insert into cards (id, tag_serial, tier, tier_expiry) values ('C1', '04:a2:2b:1c', 'REGULAR', now());
   insert into trips (id, card_id, vehicle_id, operator_id, route_id, device_id, shift_trip_id, tier, group_size, started_at)
     values ('T1', 'C1', 'BUS-1', 'FLEET', 'R1', 'RAM-1', 'S1', 'REGULAR', 1, now());
+  insert into anomalies (kind, device_id, details)
+    values ('REJECTED_EVENT', 'RAM-1', '{"event": "x", "reason": "malformed"}');
   insert into reader_events (client_id, type, status, card_uid, device_id, shift_trip_id, odometer_metres, tapped_at, received_at) values
     (gen_random_uuid(), 'ON', 'ACCEPTED', '04A22B1C', 'RAM-1', 'S1', 0, now(), '2026-06-01'),
     (gen_random_uuid(), 'ON', 'ACCEPTED', '04A22B1C', 'SITA-1', 'S2', 0, now(), '2026-06-02');
@@ -121,4 +124,7 @@ it('gives every old phone, trip and wage a driver', async () => {
 
   expect((await db.select().from(vehicles)).every((row) => row.plate === row.id)).toBe(true);
   expect((await db.select().from(cards))[0].tagSerial).toBe('04A22B1C');
+  expect(await db.select().from(anomalies)).toMatchObject([
+    { kind: 'REJECTED_TAP', severity: 'LOW', status: 'OPEN', deviceId: 'RAM-1' },
+  ]);
 });

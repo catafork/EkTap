@@ -1,6 +1,7 @@
 /** What `npm run card:unknown` and `npm run card:add` do and say. server/card.ts runs them. */
 
 import { PAISA_PER_RUPEE, rupeesToPaisa } from '../shared/money.js';
+import { auditCommand } from './audit.js';
 import { listUnknownCards, registerCard } from './cards.js';
 import type { Db } from './db/client.js';
 import { ApiProblem } from './errors.js';
@@ -24,10 +25,15 @@ export async function runCardCommand(db: Db, args: readonly string[]): Promise<s
   if (!/^\d+(\.\d{1,2})?$/.test(rupees)) {
     throw new ApiProblem('INVALID_AMOUNT', `"${rupees}" is not an amount in rupees.\n${ADD_USAGE}`);
   }
-  const card = await registerCard(db, {
+  const input = {
     uid,
     tier: tier.toUpperCase(),
     openingBalancePaisa: rupeesToPaisa(Number(rupees)),
+  };
+  const card = await db.transaction(async (tx) => {
+    const registered = await registerCard(tx, input);
+    await auditCommand(tx, { action: 'card.register', target: registered.uid, input });
+    return registered;
   });
   return `Registered ${card.uid}: ${card.tier} until ${card.tierExpiry.slice(0, 10)}, Rs ${card.balancePaisa / PAISA_PER_RUPEE}.`;
 }

@@ -13,6 +13,7 @@ import { driverPayablePaisa } from './ledger.js';
 import type { PaymentProviders } from './payments.js';
 import { simulatedTransfer } from './payouts.js';
 import type { SendTransfer } from './payouts.js';
+import type { PhotoStore } from './photos.js';
 
 /** Fake logins: the bearer token is the demo user's name, e.g. "admin". */
 const LOGINS: Record<string, string> = DEMO_USERS;
@@ -27,12 +28,40 @@ export type Call = (path: string, options?: RequestOptions) => Promise<Response>
 /** What the fake scheduler sends. */
 export const CRON_SECRET = 'test-cron-secret';
 
+/** Photos kept in memory. Set `isDown` to have every call fail. */
+export function fakePhotoStore() {
+  const files = new Map<string, Buffer>();
+  const store = {
+    files,
+    isDown: false as boolean,
+    async save(path: string, bytes: Buffer) {
+      if (store.isDown) throw new Error('storage is down');
+      files.set(path, bytes);
+    },
+    async link(path: string) {
+      if (store.isDown || !files.has(path)) throw new Error('no such photo');
+      return `https://storage.test/${path}?token=secret`;
+    },
+    async remove(path: string) {
+      if (store.isDown) throw new Error('storage is down');
+      files.delete(path);
+    },
+  } satisfies PhotoStore & { files: typeof files; isDown: boolean };
+  return store;
+}
+
 export async function startTestApi(
   payments: PaymentProviders = {},
   sendTransfer: SendTransfer = simulatedTransfer,
 ) {
   const db = await createTestDb();
-  const app = createApp(db, verifyFakeLogin, { payments, sendTransfer, cronSecret: CRON_SECRET });
+  const photos = fakePhotoStore();
+  const app = createApp(db, verifyFakeLogin, {
+    payments,
+    sendTransfer,
+    photos,
+    cronSecret: CRON_SECRET,
+  });
   const server = app.listen(0);
   await new Promise((resolve) => server.once('listening', resolve));
   const { port } = server.address() as AddressInfo;
@@ -52,10 +81,21 @@ export async function startTestApi(
     });
     await db.$client.close();
   };
-  return { db, call, close };
+  return { db, call, close, photos };
 }
 
 export type TestApi = Awaited<ReturnType<typeof startTestApi>>;
+
+/** A whole application for a student fare, with the smallest file that passes for a JPEG. */
+export function application(cardUid: string) {
+  return {
+    cardUid,
+    type: 'STUDENT',
+    institution: 'Everest Secondary School',
+    idNumber: 'ESS-2026-4417',
+    photo: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64'),
+  };
+}
 
 /**
  * Make requests with one login and read the JSON that comes back. The paths are

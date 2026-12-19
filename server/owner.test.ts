@@ -10,7 +10,16 @@ import type {
   Page,
 } from '../shared/api.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
-import { devices, drivers, operators, payouts, splitRules, trips, vehicles } from './db/schema.js';
+import {
+  auditLog,
+  devices,
+  drivers,
+  operators,
+  payouts,
+  splitRules,
+  trips,
+  vehicles,
+} from './db/schema.js';
 import { as, pair, startTestApi, sync, tapAt } from './testApi.js';
 import type { TestApi } from './testApi.js';
 
@@ -132,7 +141,7 @@ describe('one owner and another owner’s things', () => {
 
   it('is checked for every route there is', () => {
     const source = readFileSync('server/owner.ts', 'utf8');
-    const routes = [...source.matchAll(/router\.(get|post|put|patch|delete)\('([^']+)'/g)];
+    const routes = [...source.matchAll(/router\.(get|post|put|patch|delete)\(\s*'([^']+)'/g)];
     expect(Object.keys(ATTEMPTS).sort()).toEqual(
       routes.map(([, method, path]) => `${method.toUpperCase()} ${path}`).sort(),
     );
@@ -152,6 +161,7 @@ describe('one owner and another owner’s things', () => {
       await db.select().from(devices).orderBy(asc(devices.id)),
       await db.select().from(splitRules).orderBy(asc(splitRules.id)),
       await db.select().from(payouts).orderBy(asc(payouts.id)),
+      await db.select().from(auditLog),
     ];
     const before = await everything();
 

@@ -16,7 +16,7 @@ import type { Tier } from '../shared/cardRecord.js';
 import { BALANCE_CAP_PAISA } from '../shared/transitions.js';
 import { DEFAULT_TIER_VALID_MS, STATUS_REASON_MAX_LENGTH } from './config.js';
 import type { Db } from './db/client.js';
-import { cards, ledgerEntries, unknownCards } from './db/schema.js';
+import { cardReplacements, cards, ledgerEntries, unknownCards } from './db/schema.js';
 import { ApiProblem } from './errors.js';
 import { newId } from './ids.js';
 import { parseTimestamp, readSearch } from './input.js';
@@ -139,6 +139,12 @@ export async function getCard(db: Db, cardId: string): Promise<AdminCard> {
   return adminCard(row);
 }
 
+/** What is on a card now. Lock the card first when acting on it. */
+export async function cardBalance(db: Db, id: string): Promise<number> {
+  const [{ balancePaisa }] = await selectCards(db, eq(cards.id, id));
+  return balancePaisa;
+}
+
 /** One page of cards in id order. The search matches any part of a card id. */
 export async function listCards(
   db: Db,
@@ -173,6 +179,18 @@ export async function changeTier(
   return updateCard(db, cardId, requireTier(input));
 }
 
+/** A card that was replaced stays blocked: whoever found it must not ride on it. */
+async function refuseReplaced(db: Db, uid: string): Promise<void> {
+  const [replaced] = await db
+    .select({ id: cards.id })
+    .from(cards)
+    .innerJoin(cardReplacements, eq(cardReplacements.oldCardId, cards.id))
+    .where(eq(cards.tagSerial, uid));
+  if (replaced !== undefined) {
+    throw new ApiProblem('CARD_REPLACED', `Card ${uid} was lost and replaced. It stays blocked.`);
+  }
+}
+
 export async function changeCardStatus(
   db: Db,
   cardId: string,
@@ -187,6 +205,7 @@ export async function changeCardStatus(
       `Give a reason of up to ${STATUS_REASON_MAX_LENGTH} characters.`,
     );
   }
+  if (status === 'ACTIVE') await refuseReplaced(db, requireCardId(cardId));
   return updateCard(db, cardId, { status, statusReason: reason });
 }
 

@@ -9,8 +9,11 @@ import { ApiProblem } from './errors.js';
 import type { PaymentProviders } from './payments.js';
 import { runPayouts } from './payouts.js';
 import type { SendTransfer } from './payouts.js';
+import type { PhotoStore } from './photos.js';
 import { closeForgottenTrips } from './reader.js';
+import { moveDueBalances } from './replacements.js';
 import { checkPendingTopUps } from './topups.js';
+import { deleteOldPhotos } from './verifications.js';
 
 /** Batches of pending top-ups asked about in one run. The rest wait for the next. */
 const TOP_UP_BATCHES = 5;
@@ -18,6 +21,8 @@ const TOP_UP_BATCHES = 5;
 export type Services = {
   payments: PaymentProviders;
   sendTransfer: SendTransfer;
+  /** Null when the server has no key for storage: nobody can apply for a tier then. */
+  photos: PhotoStore | null;
   /** Undefined: the scheduled route refuses everyone. */
   cronSecret: string | undefined;
 };
@@ -46,8 +51,9 @@ async function checkAllPendingTopUps(db: Db, payments: PaymentProviders) {
 
 /**
  * Close forgotten trips, ask about pending top-ups, then pay out yesterday, in
- * that order so that a trip closed now is paid now. A step that fails is reported
- * and does not stop the next. Running it twice does nothing twice.
+ * that order so that a trip closed now is paid now. After that, move the balances
+ * of lost cards and clear up ID photos. A step that fails is reported and does not
+ * stop the next. Running it twice does nothing twice.
  *
  * Yesterday is worked out from the clock in Nepal, as the scheduler can be late.
  */
@@ -71,6 +77,10 @@ export async function runDailyJob(
     topUps: await step('checkPendingTopUps', () => checkAllPendingTopUps(db, services.payments)),
     payouts: await step('runPayouts', () =>
       runPayouts(db, services.sendTransfer, addDays(nepalDay(now), -1)),
+    ),
+    movedBalances: await step('moveDueBalances', () => moveDueBalances(db, now)),
+    deletedPhotos: await step('deleteOldPhotos', async () =>
+      services.photos === null ? 0 : deleteOldPhotos(db, services.photos),
     ),
     failedSteps,
   };

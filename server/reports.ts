@@ -284,6 +284,47 @@ const NO_FIGURES: Figures = {
   riders: 0,
 };
 
+/**
+ * A query for the trips that were paid for, with their names, their money from the
+ * ledger, and the day, hour and month in Nepal they began in.
+ */
+export function paidRides(where: SQL): SQL {
+  return sql`
+    with ride as (
+      select ${trips.id} as id, ${trips.cardId} as card_id, ${trips.tier} as tier,
+        ${trips.fullFarePaisa} as full_fare_paisa, ${trips.discountPaisa} as discount_paisa,
+        ${trips.fuelPaisa} as fuel_paisa, ${trips.distanceMetres} as distance_metres,
+        ${trips.operatorId} as operator_id, ${operators.name} as operator_name,
+        ${trips.vehicleId} as vehicle_id, ${vehicles.plate} as plate,
+        ${trips.driverId} as driver_id, ${drivers.name} as driver_name,
+        ${routes.name} as route_name, ${trips.startedAt} as started_at,
+        ${trips.startedAt} at time zone 'Asia/Kathmandu' as began
+      from ${trips}
+      join ${operators} on ${operators.id} = ${trips.operatorId}
+      join ${vehicles} on ${vehicles.id} = ${trips.vehicleId}
+      join ${drivers} on ${drivers.id} = ${trips.driverId}
+      join ${routes} on ${routes.id} = ${trips.routeId}
+      where ${where}
+    ), charge as (
+      select ride.id as ride_id, t.id as transaction_id
+      from ride join ledger_transactions t on t.trip_id = ride.id
+    ), posted as (
+      select ride_id, transaction_id from charge
+      union all
+      select charge.ride_id, reversal.id
+      from charge join ledger_transactions reversal on reversal.reverses_id = charge.transaction_id
+    ), money as (
+      select posted.ride_id, ${MONEY}
+      from posted join ledger_entries e on e.transaction_id = posted.transaction_id
+      group by posted.ride_id
+    )
+    select ride.*, money.fare, money.owner, money.driver, to_char(began, 'YYYY-MM') as month,
+      to_char(began, 'YYYY-MM-DD') as day, extract(hour from began)::int as hour
+    from ride join money on money.ride_id = ride.id
+    -- Cancelled, or reversed and never charged again: nobody paid, so it does not count.
+    where money.fare > 0`;
+}
+
 /** Limits a query to the operators of one owner. */
 type Mine = (operatorId: Column) => SQL;
 
@@ -293,6 +334,11 @@ type Mine = (operatorId: Column) => SQL;
  * One query, so the parts always add up to the whole.
  */
 async function selectFigures(db: Db, mine: Mine, { start, end }: DayRange) {
+  const inRange = and(
+    mine(trips.operatorId),
+    sql`${trips.startedAt} >= ${start.toISOString()}::timestamptz`,
+    sql`${trips.startedAt} < ${end.toISOString()}::timestamptz`,
+  ) as SQL;
   return db
     .select({
       day: sql<string | null>`day`,
@@ -311,38 +357,7 @@ async function selectFigures(db: Db, mine: Mine, { start, end }: DayRange) {
       daysWithTrips: paisa('count(distinct day)'),
     })
     .from(
-      sql`(
-        with ride as (
-          select ${trips.id} as id, ${trips.cardId} as card_id, ${trips.discountPaisa} as discount_paisa,
-            ${trips.fuelPaisa} as fuel_paisa,
-            ${trips.vehicleId} as vehicle_id, ${vehicles.plate} as plate,
-            ${trips.driverId} as driver_id, ${drivers.name} as driver_name,
-            ${trips.startedAt} at time zone 'Asia/Kathmandu' as began
-          from ${trips}
-          join ${vehicles} on ${vehicles.id} = ${trips.vehicleId}
-          join ${drivers} on ${drivers.id} = ${trips.driverId}
-          where ${mine(trips.operatorId)}
-            and ${trips.startedAt} >= ${start.toISOString()}::timestamptz
-            and ${trips.startedAt} < ${end.toISOString()}::timestamptz
-        ), charge as (
-          select ride.id as ride_id, t.id as transaction_id
-          from ride join ledger_transactions t on t.trip_id = ride.id
-        ), posted as (
-          select ride_id, transaction_id from charge
-          union all
-          select charge.ride_id, reversal.id
-          from charge join ledger_transactions reversal on reversal.reverses_id = charge.transaction_id
-        ), money as (
-          select posted.ride_id, ${MONEY}
-          from posted join ledger_entries e on e.transaction_id = posted.transaction_id
-          group by posted.ride_id
-        )
-        select ride.*, money.fare, money.owner, money.driver,
-          to_char(began, 'YYYY-MM-DD') as day, extract(hour from began)::int as hour
-        from ride join money on money.ride_id = ride.id
-        -- Cancelled, or reversed and never charged again: nobody paid, so it does not count.
-        where money.fare > 0
-      ) as paid`,
+      sql`(${paidRides(inRange)}) as paid`,
     )
     .groupBy(
       sql`grouping sets ((), (day), (hour), (vehicle_id, plate), (driver_id, driver_name))`,

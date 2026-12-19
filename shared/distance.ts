@@ -56,6 +56,18 @@ export function straightLineMetres(from: Point, to: Point): number {
   return 2 * EARTH_RADIUS_METRES * Math.asin(Math.min(1, Math.sqrt(a)));
 }
 
+/** Two taps closer together than this say nothing: phones disagree on the place. */
+const COPIED_CARD_MIN_METRES = 2000;
+/** Two phones' clocks can differ by this much without being wrong. */
+const COPIED_CARD_CLOCK_SECONDS = 120;
+
+/** True when no vehicle could have carried one card between two places in the time. */
+export function isImpossibleMove(from: Point, to: Point, seconds: number): boolean {
+  const reachable =
+    COPIED_CARD_MIN_METRES + MAX_PLAUSIBLE_SPEED_MPS * (seconds + COPIED_CARD_CLOCK_SECONDS);
+  return straightLineMetres(from, to) > reachable;
+}
+
 /**
  * How far along a route each stop is, in whole metres: the straight lines from
  * stop to stop added up. A stop with a known distance uses that instead, and the

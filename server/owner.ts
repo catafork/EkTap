@@ -30,6 +30,7 @@ import type {
   SplitRuleVersion,
   TripRecord,
 } from '../shared/api.js';
+import { audited } from './audit.js';
 import { DAILY_LEASE_MAX_PAISA, NAME_MAX_LENGTH, PLATE_MAX_LENGTH } from './config.js';
 import type { Db } from './db/client.js';
 import {
@@ -43,7 +44,7 @@ import {
   vehicleKindEnum,
   vehicles,
 } from './db/schema.js';
-import { ApiProblem, causeOf } from './errors.js';
+import { ApiProblem, causeOf, UNIQUE_VIOLATION } from './errors.js';
 import { hasId, newCode, newShortId } from './ids.js';
 import { badRequest, readDays, requireOneOf, requireText, requireWholeNumber } from './input.js';
 import type { Unchecked } from './input.js';
@@ -57,8 +58,6 @@ import {
 } from './payouts.js';
 import { compareLeases, getBriefing, getSummary, selectTrips, tripRecord } from './reports.js';
 import { addSplitRule, currentOwnerPercent, listSplitRules } from './splitRules.js';
-
-const UNIQUE_VIOLATION = '23505';
 
 function plateTaken(plate: string): ApiProblem {
   return new ApiProblem('PLATE_TAKEN', `You already have a vehicle with the plate ${plate}.`);
@@ -77,9 +76,9 @@ export function ownerRouter(db: Db): Router {
         .where(eq(operators.ownerId, res.locals.user.id)),
     );
 
-  async function requireOwnOperator(res: Response, value: unknown): Promise<string> {
+  async function requireOwnOperator(conn: Db, res: Response, value: unknown): Promise<string> {
     const id = requireText(value, 'operatorId', NAME_MAX_LENGTH);
-    const [operator] = await db
+    const [operator] = await conn
       .select({ id: operators.id })
       .from(operators)
       .where(and(eq(operators.id, id), mine(res, operators.id)));
@@ -89,9 +88,9 @@ export function ownerRouter(db: Db): Router {
     return operator.id;
   }
 
-  async function requireRoute(value: unknown): Promise<string> {
+  async function requireRoute(conn: Db, value: unknown): Promise<string> {
     const id = requireText(value, 'routeId', NAME_MAX_LENGTH);
-    if ((await db.$count(routes, eq(routes.id, id))) === 0) {
+    if ((await conn.$count(routes, eq(routes.id, id))) === 0) {
       throw new ApiProblem('UNKNOWN_ROUTE', 'There is no such route.');
     }
     return id;
@@ -127,8 +126,8 @@ export function ownerRouter(db: Db): Router {
 
   // ---- Vehicles ----
 
-  const selectVehicles = (res: Response, where: SQL | undefined) =>
-    db
+  const selectVehicles = (conn: Db, res: Response, where: SQL | undefined) =>
+    conn
       .select({
         id: vehicles.id,
         operatorId: vehicles.operatorId,
@@ -144,8 +143,8 @@ export function ownerRouter(db: Db): Router {
       .where(and(mine(res, vehicles.operatorId), where))
       .$dynamic();
 
-  async function getVehicle(res: Response, id: string): Promise<OwnerVehicle> {
-    const [vehicle] = await selectVehicles(res, eq(vehicles.id, id));
+  async function getVehicle(conn: Db, res: Response, id: string): Promise<OwnerVehicle> {
+    const [vehicle] = await selectVehicles(conn, res, eq(vehicles.id, id));
     if (vehicle === undefined) {
       throw new ApiProblem('UNKNOWN_VEHICLE', 'You have no such vehicle.');
     }
@@ -154,64 +153,80 @@ export function ownerRouter(db: Db): Router {
 
   router.get('/vehicles', async (req, res: Response<Page<OwnerVehicle>>) => {
     const { limit, after } = readPage(req.query);
-    const rows = await selectVehicles(res, afterId(vehicles.id, after))
+    const rows = await selectVehicles(db, res, afterId(vehicles.id, after))
       .orderBy(idOrder(vehicles.id))
       .limit(limit + 1);
     res.json(toPage(rows, limit, (row) => [row.id], (row) => row));
   });
 
-  router.post('/vehicles', async (req, res: Response<OwnerVehicle>) => {
-    const input = (req.body ?? {}) as Unchecked<AddVehicleRequest>;
-    const plate = requireText(input.plate, 'plate', PLATE_MAX_LENGTH);
-    const kind = requireOneOf(input.kind, 'kind', vehicleKindEnum.enumValues);
-    const operatorId = await requireOwnOperator(res, input.operatorId);
-    const routeId = await requireRoute(input.routeId);
-    const [created] = await db
-      .insert(vehicles)
-      .values({ id: newShortId(), operatorId, plate, routeId, kind })
-      .onConflictDoNothing()
-      .returning({ id: vehicles.id });
-    if (created === undefined) throw plateTaken(plate);
-    res.status(201).json(await getVehicle(res, created.id));
-  });
+  router.post(
+    '/vehicles',
+    audited<OwnerVehicle>(db, 'vehicle.add', async (tx, req, res) => {
+      const input = (req.body ?? {}) as Unchecked<AddVehicleRequest>;
+      const plate = requireText(input.plate, 'plate', PLATE_MAX_LENGTH);
+      const kind = requireOneOf(input.kind, 'kind', vehicleKindEnum.enumValues);
+      const operatorId = await requireOwnOperator(tx, res, input.operatorId);
+      const routeId = await requireRoute(tx, input.routeId);
+      const [created] = await tx
+        .insert(vehicles)
+        .values({ id: newShortId(), operatorId, plate, routeId, kind })
+        .onConflictDoNothing()
+        .returning({ id: vehicles.id });
+      if (created === undefined) throw plateTaken(plate);
+      return { status: 201, body: await getVehicle(tx, res, created.id), target: created.id };
+    }),
+  );
 
-  router.patch('/vehicles/:id', async (req, res: Response<OwnerVehicle>) => {
-    const input = (req.body ?? {}) as Unchecked<EditVehicleRequest>;
-    if (input.plate === undefined && input.routeId === undefined) {
-      throw badRequest('Give a plate or a routeId to change.');
-    }
-    const { id, status } = await getVehicle(res, req.params.id);
-    if (status === 'RETIRED') {
-      throw new ApiProblem('VEHICLE_RETIRED', 'This vehicle is retired. Add it again to use it.');
-    }
-    const plate =
-      input.plate === undefined ? undefined : requireText(input.plate, 'plate', PLATE_MAX_LENGTH);
-    const routeId = input.routeId === undefined ? undefined : await requireRoute(input.routeId);
-    try {
-      await db.update(vehicles).set({ plate, routeId }).where(eq(vehicles.id, id));
-    } catch (error) {
-      if (causeOf(error).code === UNIQUE_VIOLATION) throw plateTaken(String(plate));
-      throw error;
-    }
-    res.json(await getVehicle(res, id));
-  });
+  router.patch(
+    '/vehicles/:id',
+    audited<OwnerVehicle>(db, 'vehicle.edit', async (tx, req, res) => {
+      const input = (req.body ?? {}) as Unchecked<EditVehicleRequest>;
+      if (input.plate === undefined && input.routeId === undefined) {
+        throw badRequest('Give a plate or a routeId to change.');
+      }
+      const before = await getVehicle(tx, res, req.params.id);
+      const { id } = before;
+      if (before.status === 'RETIRED') {
+        throw new ApiProblem('VEHICLE_RETIRED', 'This vehicle is retired. Add it again to use it.');
+      }
+      const plate =
+        input.plate === undefined ? undefined : requireText(input.plate, 'plate', PLATE_MAX_LENGTH);
+      const routeId =
+        input.routeId === undefined ? undefined : await requireRoute(tx, input.routeId);
+      try {
+        await tx.update(vehicles).set({ plate, routeId }).where(eq(vehicles.id, id));
+      } catch (error) {
+        if (causeOf(error).code === UNIQUE_VIOLATION) throw plateTaken(String(plate));
+        throw error;
+      }
+      return { body: await getVehicle(tx, res, id), target: id, before };
+    }),
+  );
 
-  router.post('/vehicles/:id/retire', async (req, res: Response<OwnerVehicle>) => {
-    const { id } = await getVehicle(res, req.params.id);
-    await db.update(vehicles).set({ status: 'RETIRED' }).where(eq(vehicles.id, id));
-    res.json(await getVehicle(res, id));
-  });
+  router.post(
+    '/vehicles/:id/retire',
+    audited<OwnerVehicle>(db, 'vehicle.retire', async (tx, req, res) => {
+      const before = await getVehicle(tx, res, req.params.id);
+      const { id } = before;
+      await tx.update(vehicles).set({ status: 'RETIRED' }).where(eq(vehicles.id, id));
+      return { body: await getVehicle(tx, res, id), target: id, before };
+    }),
+  );
 
-  router.put('/vehicles/:id/lease', async (req, res: Response<OwnerVehicle>) => {
-    const input = (req.body ?? {}) as Unchecked<SetLeaseRequest>;
-    const dailyLeasePaisa =
-      input.dailyLeasePaisa === null
-        ? null
-        : requireWholeNumber(input.dailyLeasePaisa, 'dailyLeasePaisa', 1, DAILY_LEASE_MAX_PAISA);
-    const { id } = await getVehicle(res, req.params.id);
-    await db.update(vehicles).set({ dailyLeasePaisa }).where(eq(vehicles.id, id));
-    res.json(await getVehicle(res, id));
-  });
+  router.put(
+    '/vehicles/:id/lease',
+    audited<OwnerVehicle>(db, 'vehicle.setLease', async (tx, req, res) => {
+      const input = (req.body ?? {}) as Unchecked<SetLeaseRequest>;
+      const dailyLeasePaisa =
+        input.dailyLeasePaisa === null
+          ? null
+          : requireWholeNumber(input.dailyLeasePaisa, 'dailyLeasePaisa', 1, DAILY_LEASE_MAX_PAISA);
+      const before = await getVehicle(tx, res, req.params.id);
+      const { id } = before;
+      await tx.update(vehicles).set({ dailyLeasePaisa }).where(eq(vehicles.id, id));
+      return { body: await getVehicle(tx, res, id), target: id, before };
+    }),
+  );
 
   // ---- Split rules ----
 
@@ -219,73 +234,86 @@ export function ownerRouter(db: Db): Router {
     res.json(await listSplitRules(db, mine(res, splitRules.operatorId), req.query));
   });
 
-  router.post('/split-rules', async (req, res: Response<SplitRuleVersion>) => {
-    const input = (req.body ?? {}) as Unchecked<AddSplitRuleRequest>;
-    const operatorId = await requireOwnOperator(res, input.operatorId);
-    const vehicleId = input.vehicleId ?? null;
-    if (vehicleId !== null) {
-      const vehicle = await getVehicle(res, String(vehicleId));
-      if (vehicle.operatorId !== operatorId) {
-        throw badRequest('That vehicle belongs to another of your operators.');
+  router.post(
+    '/split-rules',
+    audited<SplitRuleVersion>(db, 'splitRule.add', async (tx, req, res) => {
+      const input = (req.body ?? {}) as Unchecked<AddSplitRuleRequest>;
+      const operatorId = await requireOwnOperator(tx, res, input.operatorId);
+      const vehicleId = (input.vehicleId ?? null) === null ? null : String(input.vehicleId);
+      if (vehicleId !== null) {
+        const vehicle = await getVehicle(tx, res, vehicleId);
+        if (vehicle.operatorId !== operatorId) {
+          throw badRequest('That vehicle belongs to another of your operators.');
+        }
       }
-    }
-    const added = await addSplitRule(db, operatorId, vehicleId === null ? null : String(vehicleId), input);
-    res.status(201).json(added);
-  });
+      const body = await addSplitRule(tx, operatorId, vehicleId, input);
+      return { status: 201, body, target: vehicleId ?? operatorId };
+    }),
+  );
 
   // ---- Drivers ----
 
-  const selectDrivers = (res: Response, where: SQL | undefined) =>
-    db
+  const selectDrivers = (conn: Db, res: Response, where: SQL | undefined) =>
+    conn
       .select()
       .from(drivers)
       .where(and(mine(res, drivers.operatorId), where))
       .$dynamic();
 
-  async function getDriver(res: Response, id: string): Promise<OwnerDriver> {
-    const [driver] = await selectDrivers(res, hasId(drivers.id, id));
+  async function getDriver(conn: Db, res: Response, id: string): Promise<OwnerDriver> {
+    const [driver] = await selectDrivers(conn, res, hasId(drivers.id, id));
     if (driver === undefined) throw new ApiProblem('UNKNOWN_DRIVER', 'You have no such driver.');
     return driver;
   }
 
   router.get('/drivers', async (req, res: Response<Page<OwnerDriver>>) => {
     const { limit, after } = readPage(req.query);
-    const rows = await selectDrivers(res, afterId(drivers.id, after))
+    const rows = await selectDrivers(db, res, afterId(drivers.id, after))
       .orderBy(idOrder(drivers.id))
       .limit(limit + 1);
     res.json(toPage(rows, limit, (row) => [row.id], (row) => row));
   });
 
-  router.post('/drivers', async (req, res: Response<OwnerDriver>) => {
-    const input = (req.body ?? {}) as Unchecked<AddDriverRequest>;
-    const name = requireText(input.name, 'name', NAME_MAX_LENGTH);
-    const operatorId = await requireOwnOperator(res, input.operatorId);
-    const [created] = await db
-      .insert(drivers)
-      .values({ operatorId, name, code: newCode() })
-      .returning();
-    res.status(201).json(created);
-  });
+  // The log never gets a driver's code: whoever has it can sign in a phone.
+  router.post(
+    '/drivers',
+    audited<OwnerDriver>(db, 'driver.add', async (tx, req, res) => {
+      const input = (req.body ?? {}) as Unchecked<AddDriverRequest>;
+      const name = requireText(input.name, 'name', NAME_MAX_LENGTH);
+      const operatorId = await requireOwnOperator(tx, res, input.operatorId);
+      const [created] = await tx
+        .insert(drivers)
+        .values({ operatorId, name, code: newCode() })
+        .returning();
+      return { status: 201, body: created, target: created.id };
+    }),
+  );
 
-  router.post('/drivers/:id/disable', async (req, res: Response<OwnerDriver>) => {
-    const { id } = await getDriver(res, req.params.id);
-    await db.update(drivers).set({ status: 'DISABLED' }).where(eq(drivers.id, id));
-    res.json(await getDriver(res, id));
-  });
+  router.post(
+    '/drivers/:id/disable',
+    audited<OwnerDriver>(db, 'driver.disable', async (tx, req, res) => {
+      const { id, status } = await getDriver(tx, res, req.params.id);
+      await tx.update(drivers).set({ status: 'DISABLED' }).where(eq(drivers.id, id));
+      return { body: await getDriver(tx, res, id), target: id, before: { status } };
+    }),
+  );
 
-  router.post('/drivers/:id/new-code', async (req, res: Response<OwnerDriver>) => {
-    const { id, status } = await getDriver(res, req.params.id);
-    if (status === 'DISABLED') {
-      throw new ApiProblem('DRIVER_DISABLED', 'This driver is disabled, so a code would not work.');
-    }
-    await db.update(drivers).set({ code: newCode() }).where(eq(drivers.id, id));
-    res.json(await getDriver(res, id));
-  });
+  router.post(
+    '/drivers/:id/new-code',
+    audited<OwnerDriver>(db, 'driver.newCode', async (tx, req, res) => {
+      const { id, status } = await getDriver(tx, res, req.params.id);
+      if (status === 'DISABLED') {
+        throw new ApiProblem('DRIVER_DISABLED', 'This driver is disabled, so a code would not work.');
+      }
+      await tx.update(drivers).set({ code: newCode() }).where(eq(drivers.id, id));
+      return { body: await getDriver(tx, res, id), target: id };
+    }),
+  );
 
   // ---- Phones ----
 
-  const selectPhones = (res: Response, where: SQL | undefined) =>
-    db
+  const selectPhones = (conn: Db, res: Response, where: SQL | undefined) =>
+    conn
       .select({ device: devices, driver: drivers, vehicle: vehicles })
       .from(devices)
       .innerJoin(drivers, eq(drivers.id, devices.driverId))
@@ -305,15 +333,15 @@ export function ownerRouter(db: Db): Router {
     revokedAt: device.revokedAt?.toISOString() ?? null,
   });
 
-  async function getPhone(res: Response, id: string): Promise<OwnerPhone> {
-    const [row] = await selectPhones(res, eq(devices.id, id));
+  async function getPhone(conn: Db, res: Response, id: string): Promise<OwnerPhone> {
+    const [row] = await selectPhones(conn, res, eq(devices.id, id));
     if (row === undefined) throw new ApiProblem('UNKNOWN_PHONE', 'You have no such phone.');
     return ownerPhone(row);
   }
 
   router.get('/phones', async (req, res: Response<Page<OwnerPhone>>) => {
     const { limit, after } = readPage(req.query);
-    const rows = await selectPhones(res, afterNewest(devices.createdAt, devices.id, after))
+    const rows = await selectPhones(db, res, afterNewest(devices.createdAt, devices.id, after))
       .orderBy(...newestFirst(devices.createdAt, devices.id))
       .limit(limit + 1);
     res.json(
@@ -326,11 +354,14 @@ export function ownerRouter(db: Db): Router {
     );
   });
 
-  router.post('/phones/:id/revoke', async (req, res: Response<OwnerPhone>) => {
-    const { id } = await getPhone(res, req.params.id);
-    await db.update(devices).set({ status: 'REVOKED' }).where(eq(devices.id, id));
-    res.json(await getPhone(res, id));
-  });
+  router.post(
+    '/phones/:id/revoke',
+    audited<OwnerPhone>(db, 'phone.revoke', async (tx, req, res) => {
+      const { id, status } = await getPhone(tx, res, req.params.id);
+      await tx.update(devices).set({ status: 'REVOKED' }).where(eq(devices.id, id));
+      return { body: await getPhone(tx, res, id), target: id, before: { status } };
+    }),
+  );
 
   // ---- Reports ----
 
@@ -374,8 +405,8 @@ export function ownerRouter(db: Db): Router {
     const { limit, after } = readPage(req.query);
     const { from, to, vehicleId, driverId } = req.query;
     const days = from === undefined && to === undefined ? null : readDays({ from, to });
-    const vehicle = vehicleId === undefined ? null : await getVehicle(res, String(vehicleId));
-    const driver = driverId === undefined ? null : await getDriver(res, String(driverId));
+    const vehicle = vehicleId === undefined ? null : await getVehicle(db, res, String(vehicleId));
+    const driver = driverId === undefined ? null : await getDriver(db, res, String(driverId));
     const order = newestFirst(trips.startedAt, trips.id);
     const ids = db
       .select({ id: trips.id })

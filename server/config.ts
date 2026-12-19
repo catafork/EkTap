@@ -35,6 +35,33 @@ export const DAILY_LEASE_MAX_PAISA = 10_000_000;
 /** The periods an owner compares their lease with EkTap over. */
 export const LEASE_COMPARISON_DAYS = [7, 30];
 
+/** A photo of an ID card. With base64 on top it still fits in what Vercel lets through. */
+export const PHOTO_MAX_BYTES = 2 * 1024 * 1024;
+export const PHOTO_REQUEST_LIMIT = '3mb';
+/** How long an admin's link to a photo works. */
+export const PHOTO_LINK_SECONDS = 5 * 60;
+
+/** An upload that has not finished after this long was cut off. */
+export const UPLOAD_ABANDONED_MS = 30 * 60_000;
+
+/** How long a lost card's balance waits for trips that have not synced yet. */
+export const REPLACEMENT_WAIT_MS = 48 * 60 * 60_000;
+
+/** Phones stop boarding a card at -Rs 50. Below this, several must have missed it. */
+export const BALANCE_ALARM_PAISA = -10_000;
+
+/** A tap this long before its phone was even paired comes from a wrong clock. */
+export const PHONE_CLOCK_FAR_MS = 30 * 60_000;
+
+/** A driver is flagged for this many runs in a week that ended with this many riders on board. */
+export const LEFT_OPEN_RIDERS = 5;
+export const LEFT_OPEN_RUNS = 3;
+export const LEFT_OPEN_DAYS = 7;
+
+export const CONCESSION_MAX_MONTHS = 24;
+/** About 4 MB, which is the most Vercel sends in one answer. */
+export const CSV_MAX_ROWS = 30_000;
+
 /** A code for linking a card to a login. */
 export const CLAIM_CODE_VALID_MS = 24 * 60 * 60_000;
 export const CLAIM_MAX_WRONG_TRIES = 5;

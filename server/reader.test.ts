@@ -286,8 +286,8 @@ describe('bad taps', () => {
     }
     expect(await balance(call, token, REGULAR.tagSerial)).toBe(20000 - 2400);
 
-    const saved = await db.select().from(anomalies);
-    expect(saved.map((row) => row.kind)).toEqual(Array(4).fill('REJECTED_EVENT'));
+    const saved = await db.select().from(anomalies).where(eq(anomalies.kind, 'REJECTED_TAP'));
+    expect(saved).toHaveLength(4);
     expect(saved.map((row) => (row.details as { event: string }).event)).toContain(
       JSON.stringify(malformed),
     );
@@ -547,7 +547,9 @@ describe('a revoked phone', () => {
       [after.clientId]: 'rejected',
     });
     expect((await db.select().from(readerEvents)).map((event) => event.needsReview)).toEqual([true, true]);
-    expect(await db.select().from(anomalies)).toMatchObject([{ kind: 'REJECTED_EVENT', deviceId }]);
+    expect(
+      await db.select().from(anomalies).where(eq(anomalies.kind, 'REJECTED_TAP')),
+    ).toMatchObject([{ deviceId }]);
     expect((await earned(db, BUS_OPERATOR, deviceId)).driver).toBe(720);
     expect((await call('/sync/state', { token })).status).toBe(403);
   });

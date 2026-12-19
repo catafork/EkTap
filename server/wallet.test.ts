@@ -22,7 +22,15 @@ import type { FakeEsewa } from './fakeEsewa.js';
 import { postTransaction } from './ledger.js';
 import { mockProvider, paymentProviders } from './payments.js';
 import type { PaymentProviders } from './payments.js';
-import { as, pair, startTestApi, sync, tapAt, unbalancedTransactions } from './testApi.js';
+import {
+  application,
+  as,
+  pair,
+  startTestApi,
+  sync,
+  tapAt,
+  unbalancedTransactions,
+} from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const [REGULAR, STUDENT] = DEMO_CARDS;
@@ -198,6 +206,8 @@ describe('one passenger and another passenger’s card', () => {
     'GET /cards': null,
     'GET /trips': null,
     'GET /topups': null,
+    'GET /verifications': null,
+    'POST /verifications': ['/verifications', application(STUDENT.tagSerial)],
     'POST /cards': ['/cards', { cardUid: STUDENT.tagSerial, code: 'GUESS234' }, 'UNKNOWN_CARD_OR_CODE'],
     'POST /cards/:uid/unlink': [`/cards/${STUDENT.tagSerial}/unlink`],
     'POST /cards/:uid/report-lost': [`/cards/${STUDENT.tagSerial}/report-lost`],
@@ -211,7 +221,7 @@ describe('one passenger and another passenger’s card', () => {
 
   it('is checked for every route there is', () => {
     const source = readFileSync('server/wallet.ts', 'utf8');
-    const routes = [...source.matchAll(/router\.(get|post|put|patch|delete)\('([^']+)'/g)];
+    const routes = [...source.matchAll(/router\.(get|post|put|patch|delete)\(\s*'([^']+)'/g)];
     expect(Object.keys(ATTEMPTS).sort()).toEqual(
       routes.map(([, method, path]) => `${method.toUpperCase()} ${path}`).sort(),
     );

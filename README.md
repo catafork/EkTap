@@ -175,6 +175,6 @@ needs it.
 
 Vercel. `vercel.json` sends `/api/*` to the Express app in `api/` and
 every other path to the SPA. Set the `.env` values as Vercel environment
-variables, except `SUPABASE_SECRET_KEY` and the `DEMO_` passwords, which only
-the seed script uses. `CARD_SIGNING_PRIVATE_KEY` is server-only and must never get a
-`VITE_` prefix.
+variables, except the `DEMO_` passwords, which only the seed script uses.
+`SUPABASE_SECRET_KEY` and `CARD_SIGNING_PRIVATE_KEY` are server-only and must never
+get a `VITE_` prefix.

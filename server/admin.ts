@@ -13,6 +13,7 @@ import type {
   ChangeRoleRequest,
   CheckPendingResponse,
   ClearingResponse,
+  CloseForgottenTripsResponse,
   CreateFareTableRequest,
   CreateOperatorRequest,
   CreateRouteRequest,
@@ -35,6 +36,7 @@ import { findFareTable } from '../shared/fares.js';
 import type { FareSlab } from '../shared/fares.js';
 import { PAISA_PER_RUPEE } from '../shared/money.js';
 import { isRole, ROLES } from '../shared/roles.js';
+import { audited, auditedJob } from './audit.js';
 import {
   DEFAULT_OWNER_PERCENT,
   FARE_MAX_KM,
@@ -70,6 +72,7 @@ import {
   payoutCsv,
   payoutFileName,
 } from './payouts.js';
+import { closeForgottenTrips } from './reader.js';
 import { getClearing, getTripDetail, readAfter } from './reports.js';
 import { currentOwnerPercent, FROM_THE_START, setOwnerPercent } from './splitRules.js';
 import { checkPendingTopUps, listAllTopUps, releaseTopUp } from './topups.js';
@@ -251,17 +254,32 @@ export function adminRouter(db: Db, services: Services): Router {
     res.json(await listAllTopUps(db, req.query));
   });
 
-  router.post('/topups/check-pending', async (_req, res: Response<CheckPendingResponse>) => {
-    res.json(await checkPendingTopUps(db, services.payments));
-  });
+  router.post(
+    '/topups/check-pending',
+    auditedJob<CheckPendingResponse>(db, 'job.checkPendingTopUps', () =>
+      checkPendingTopUps(db, services.payments),
+    ),
+  );
 
-  router.post('/topups/:id/release', async (req, res: Response<AdminTopUp>) => {
-    res.json(await releaseTopUp(db, req.params.id));
-  });
+  router.post(
+    '/topups/:id/release',
+    audited<AdminTopUp>(db, 'topUp.release', async (tx, req) => {
+      const body = await releaseTopUp(tx, req.params.id);
+      return { body, target: body.id };
+    }),
+  );
 
-  router.post('/daily-job', async (_req, res: Response<DailyJobResponse>) => {
-    res.json(await runDailyJob(db, services, new Date()));
-  });
+  router.post(
+    '/daily-job',
+    auditedJob<DailyJobResponse>(db, 'job.daily', () => runDailyJob(db, services, new Date())),
+  );
+
+  router.post(
+    '/close-forgotten-trips',
+    auditedJob<CloseForgottenTripsResponse>(db, 'job.closeForgottenTrips', async () => ({
+      closed: await closeForgottenTrips(db, new Date()),
+    })),
+  );
 
   router.get('/payouts', async (req, res: Response<Page<Payout>>) => {
     res.json(await listPayouts(db, undefined, req.query));
@@ -281,11 +299,15 @@ export function adminRouter(db: Db, services: Services): Router {
     res.type('text/csv').attachment(payoutFileName(payout)).send(await payoutCsv(db, payout));
   });
 
-  router.post('/payouts/:id/fail', async (req, res: Response<Payout>) => {
-    const { reason } = (req.body ?? {}) as Unchecked<MarkPayoutFailedRequest>;
-    const why = requireText(reason, 'reason', STATUS_REASON_MAX_LENGTH);
-    res.json(await markPayoutFailed(db, req.params.id, why));
-  });
+  router.post(
+    '/payouts/:id/fail',
+    audited<Payout>(db, 'payout.fail', async (tx, req) => {
+      const { reason } = (req.body ?? {}) as Unchecked<MarkPayoutFailedRequest>;
+      const why = requireText(reason, 'reason', STATUS_REASON_MAX_LENGTH);
+      const body = await markPayoutFailed(tx, req.params.id, why);
+      return { body, target: body.id };
+    }),
+  );
 
   router.get('/operators', async (req, res: Response<Page<AdminOperator>>) => {
     const { limit, after } = readPage(req.query);
@@ -295,57 +317,66 @@ export function adminRouter(db: Db, services: Services): Router {
     res.json(toPage(rows, limit, (row) => [row.id], (row) => row));
   });
 
-  router.post('/operators', async (req, res: Response<AdminOperator>) => {
-    const input = (req.body ?? {}) as Unchecked<CreateOperatorRequest>;
-    const name = requireText(input.name, 'name', NAME_MAX_LENGTH);
-    const ownerPercent = requireOwnerPercent(input.ownerPercent ?? DEFAULT_OWNER_PERCENT);
-    const id = newShortId();
-    await db.transaction(async (tx) => {
+  router.post(
+    '/operators',
+    audited<AdminOperator>(db, 'operator.create', async (tx, req) => {
+      const input = (req.body ?? {}) as Unchecked<CreateOperatorRequest>;
+      const name = requireText(input.name, 'name', NAME_MAX_LENGTH);
+      const ownerPercent = requireOwnerPercent(input.ownerPercent ?? DEFAULT_OWNER_PERCENT);
+      const id = newShortId();
       await tx.insert(operators).values({ id, name });
       await setOwnerPercent(tx, id, ownerPercent, FROM_THE_START);
-    });
-    res.status(201).json(await getOperator(db, id));
-  });
+      return { status: 201, body: await getOperator(tx, id), target: id };
+    }),
+  );
 
-  router.patch('/operators/:id', async (req, res: Response<AdminOperator>) => {
-    const input = (req.body ?? {}) as Unchecked<EditOperatorRequest>;
-    if (input.name === undefined && input.ownerPercent === undefined) {
-      throw badRequest('Give a name or an ownerPercent to change.');
-    }
-    const name =
-      input.name === undefined ? undefined : requireText(input.name, 'name', NAME_MAX_LENGTH);
-    const ownerPercent =
-      input.ownerPercent === undefined ? undefined : requireOwnerPercent(input.ownerPercent);
-    const { id } = await getOperator(db, req.params.id);
-    await db.transaction(async (tx) => {
+  router.patch(
+    '/operators/:id',
+    audited<AdminOperator>(db, 'operator.edit', async (tx, req) => {
+      const input = (req.body ?? {}) as Unchecked<EditOperatorRequest>;
+      if (input.name === undefined && input.ownerPercent === undefined) {
+        throw badRequest('Give a name or an ownerPercent to change.');
+      }
+      const name =
+        input.name === undefined ? undefined : requireText(input.name, 'name', NAME_MAX_LENGTH);
+      const ownerPercent =
+        input.ownerPercent === undefined ? undefined : requireOwnerPercent(input.ownerPercent);
+      const before = await getOperator(tx, req.params.id);
+      const { id } = before;
       if (name !== undefined) await tx.update(operators).set({ name }).where(eq(operators.id, id));
       if (ownerPercent !== undefined) await setOwnerPercent(tx, id, ownerPercent, new Date());
-    });
-    res.json(await getOperator(db, id));
-  });
+      return { body: await getOperator(tx, id), target: id, before };
+    }),
+  );
 
-  router.post('/operators/:id/approve', async (req, res: Response<AdminOperator>) => {
-    await db
-      .update(operators)
-      .set({ status: 'APPROVED' })
-      .where(eq(operators.id, req.params.id));
-    res.json(await getOperator(db, req.params.id));
-  });
+  router.post(
+    '/operators/:id/approve',
+    audited<AdminOperator>(db, 'operator.approve', async (tx, req) => {
+      const before = await getOperator(tx, req.params.id);
+      const { id } = before;
+      await tx.update(operators).set({ status: 'APPROVED' }).where(eq(operators.id, id));
+      return { body: await getOperator(tx, id), target: id, before };
+    }),
+  );
 
-  router.put('/operators/:id/owner', async (req, res: Response<AdminOperator>) => {
-    const { profileId } = (req.body ?? {}) as Unchecked<AssignOwnerRequest>;
-    const { id } = await getOperator(db, req.params.id);
-    const [owner] = await db
-      .select()
-      .from(profiles)
-      .where(hasId(profiles.id, requireText(profileId, 'profileId', NAME_MAX_LENGTH)));
-    if (owner === undefined) throw new ApiProblem('NO_SUCH_PROFILE', 'There is no such person.');
-    if (owner.role !== 'OWNER') {
-      throw new ApiProblem('NOT_AN_OWNER', 'Give this person the role OWNER first.');
-    }
-    await db.update(operators).set({ ownerId: owner.id }).where(eq(operators.id, id));
-    res.json(await getOperator(db, id));
-  });
+  router.put(
+    '/operators/:id/owner',
+    audited<AdminOperator>(db, 'operator.setOwner', async (tx, req) => {
+      const { profileId } = (req.body ?? {}) as Unchecked<AssignOwnerRequest>;
+      const before = await getOperator(tx, req.params.id);
+      const { id } = before;
+      const [owner] = await tx
+        .select()
+        .from(profiles)
+        .where(hasId(profiles.id, requireText(profileId, 'profileId', NAME_MAX_LENGTH)));
+      if (owner === undefined) throw new ApiProblem('NO_SUCH_PROFILE', 'There is no such person.');
+      if (owner.role !== 'OWNER') {
+        throw new ApiProblem('NOT_AN_OWNER', 'Give this person the role OWNER first.');
+      }
+      await tx.update(operators).set({ ownerId: owner.id }).where(eq(operators.id, id));
+      return { body: await getOperator(tx, id), target: id, before };
+    }),
+  );
 
   router.get('/routes', async (req, res: Response<Page<AdminRoute>>) => {
     const { limit, after } = readPage(req.query);
@@ -358,54 +389,59 @@ export function adminRouter(db: Db, services: Services): Router {
     res.json(toPage(rows, limit, (row) => [row.id], (row) => row));
   });
 
-  router.post('/routes', async (req, res: Response<RouteDetail>) => {
-    const input = (req.body ?? {}) as Unchecked<CreateRouteRequest>;
-    const name = requireText(input.name, 'name', NAME_MAX_LENGTH);
-    const stops = requireStops(input.stops ?? []);
-    const fareRegion = await requireFareRegion(db, input.fareRegion);
-    const id = newShortId();
-    await db.transaction(async (tx) => {
+  router.post(
+    '/routes',
+    audited<RouteDetail>(db, 'route.create', async (tx, req) => {
+      const input = (req.body ?? {}) as Unchecked<CreateRouteRequest>;
+      const name = requireText(input.name, 'name', NAME_MAX_LENGTH);
+      const stops = requireStops(input.stops ?? []);
+      const fareRegion = await requireFareRegion(tx, input.fareRegion);
+      const id = newShortId();
       await tx.insert(routes).values({ id, name, fareRegion });
       await replaceStops(tx, id, stops);
-    });
-    res.status(201).json(await getRoute(db, id));
-  });
+      return { status: 201, body: await getRoute(tx, id), target: id };
+    }),
+  );
 
   router.get('/routes/:id', async (req, res: Response<RouteDetail>) => {
     res.json(await getRoute(db, req.params.id));
   });
 
-  router.patch('/routes/:id', async (req, res: Response<RouteDetail>) => {
-    const input = (req.body ?? {}) as Unchecked<EditRouteRequest>;
-    if (input.name === undefined && input.fareRegion === undefined) {
-      throw badRequest('Give a name or a fareRegion to change.');
-    }
-    const { id } = await getRoute(db, req.params.id);
-    await db
-      .update(routes)
-      .set({
-        name:
-          input.name === undefined ? undefined : requireText(input.name, 'name', NAME_MAX_LENGTH),
-        fareRegion:
-          input.fareRegion === undefined
-            ? undefined
-            : await requireFareRegion(db, input.fareRegion),
-      })
-      .where(eq(routes.id, id));
-    res.json(await getRoute(db, id));
-  });
+  router.patch(
+    '/routes/:id',
+    audited<RouteDetail>(db, 'route.edit', async (tx, req) => {
+      const input = (req.body ?? {}) as Unchecked<EditRouteRequest>;
+      if (input.name === undefined && input.fareRegion === undefined) {
+        throw badRequest('Give a name or a fareRegion to change.');
+      }
+      const { id, name, fareRegion } = await getRoute(tx, req.params.id);
+      await tx
+        .update(routes)
+        .set({
+          name:
+            input.name === undefined ? undefined : requireText(input.name, 'name', NAME_MAX_LENGTH),
+          fareRegion:
+            input.fareRegion === undefined
+              ? undefined
+              : await requireFareRegion(tx, input.fareRegion),
+        })
+        .where(eq(routes.id, id));
+      return { body: await getRoute(tx, id), target: id, before: { name, fareRegion } };
+    }),
+  );
 
-  router.put('/routes/:id/stops', async (req, res: Response<RouteDetail>) => {
-    const input = (req.body ?? {}) as Unchecked<ReplaceStopsRequest>;
-    const stops = requireStops(input.stops);
-    const { id } = await getRoute(db, req.params.id);
-    await db.transaction(async (tx) => {
+  router.put(
+    '/routes/:id/stops',
+    audited<RouteDetail>(db, 'route.replaceStops', async (tx, req) => {
+      const input = (req.body ?? {}) as Unchecked<ReplaceStopsRequest>;
+      const stops = requireStops(input.stops);
       // Two admins saving at once take turns, instead of mixing their stops.
-      await tx.select().from(routes).where(eq(routes.id, id)).for('no key update');
+      await tx.select().from(routes).where(eq(routes.id, req.params.id)).for('no key update');
+      const { id, stops: before } = await getRoute(tx, req.params.id);
       await replaceStops(tx, id, stops);
-    });
-    res.json(await getRoute(db, id));
-  });
+      return { body: await getRoute(tx, id), target: id, before: { stops: before } };
+    }),
+  );
 
   router.get('/profiles', async (req, res: Response<Page<Person>>) => {
     const { limit, after } = readPage(req.query);
@@ -424,12 +460,14 @@ export function adminRouter(db: Db, services: Services): Router {
     res.json(toPage(rows, limit, (row) => [row.createdAt.toISOString(), row.id], person));
   });
 
-  router.patch('/profiles/:id', async (req, res: Response<Person>) => {
-    const { role } = (req.body ?? {}) as Unchecked<ChangeRoleRequest>;
-    if (!isRole(role)) {
-      throw new ApiProblem('UNKNOWN_ROLE', `role must be ${ROLES.join(' or ')}.`);
-    }
-    const updated = await db.transaction(async (tx) => {
+  router.patch(
+    '/profiles/:id',
+    audited<Person>(db, 'profile.changeRole', async (tx, req) => {
+      const { role } = (req.body ?? {}) as Unchecked<ChangeRoleRequest>;
+      if (!isRole(role)) {
+        throw new ApiProblem('UNKNOWN_ROLE', `role must be ${ROLES.join(' or ')}.`);
+      }
+      const id = req.params.id.toLowerCase();
       // Locked, so two admins cannot remove each other at the same moment.
       const admins = await tx
         .select({ id: profiles.id })
@@ -437,22 +475,24 @@ export function adminRouter(db: Db, services: Services): Router {
         .where(eq(profiles.role, 'ADMIN'))
         .orderBy(profiles.id)
         .for('update');
-      if (role !== 'ADMIN' && admins.length === 1 && admins[0].id === req.params.id.toLowerCase()) {
+      if (role !== 'ADMIN' && admins.length === 1 && admins[0].id === id) {
         throw new ApiProblem(
           'LAST_ADMIN',
           'This is the only admin. Make someone else an admin first.',
         );
       }
-      const [row] = await tx
+      const [before] = await tx.select().from(profiles).where(hasId(profiles.id, id));
+      if (before === undefined) {
+        throw new ApiProblem('NO_SUCH_PROFILE', 'There is no such person.');
+      }
+      const [updated] = await tx
         .update(profiles)
         .set({ role })
-        .where(hasId(profiles.id, req.params.id.toLowerCase()))
+        .where(eq(profiles.id, before.id))
         .returning();
-      return row;
-    });
-    if (updated === undefined) throw new ApiProblem('NO_SUCH_PROFILE', 'There is no such person.');
-    res.json(person(updated));
-  });
+      return { body: person(updated), target: updated.id, before: { role: before.role } };
+    }),
+  );
 
   router.get('/fare-tables', async (req, res: Response<Page<AdminFareTable>>) => {
     const { limit, after } = readPage(req.query);
@@ -466,58 +506,65 @@ export function adminRouter(db: Db, services: Services): Router {
     res.json(toPage(rows, limit, (row) => [row.effectiveFrom.toISOString(), row.id], adminFareTable));
   });
 
-  router.post('/fare-tables', async (req, res: Response<AdminFareTable>) => {
-    const input = (req.body ?? {}) as Unchecked<CreateFareTableRequest>;
-    const fares = requireFares(input);
-    if (typeof input.region !== 'string' || !/^[A-Z][A-Z0-9_]{1,49}$/.test(input.region)) {
-      throw badRequest('region must be capitals, digits and _, like KATHMANDU_VALLEY.');
-    }
-    const { region } = input as { region: string };
-    const start = parseTimestamp(input.effectiveFrom);
-    if (start === null) {
-      throw badRequest('effectiveFrom must be a full time, like 2027-01-01T00:00:00.000Z.');
-    }
-    // Fares work in whole seconds.
-    const effectiveFrom = new Date(epochSeconds(start) * 1000);
-    // A start in the past would change what trips that have not synced yet are charged.
-    // A region with no fares has no trips, so its first table may start at any time.
-    if (
-      effectiveFrom.getTime() <= Date.now() &&
-      (await db.$count(fareTables, eq(fareTables.region, region))) > 0
-    ) {
-      throw badRequest(`effectiveFrom must be in the future: ${region} already has fares.`);
-    }
-    const [created] = await db
-      .insert(fareTables)
-      .values({ region, effectiveFrom, ...fares })
-      .onConflictDoNothing()
-      .returning();
-    if (created === undefined) {
-      throw new ApiProblem('FARE_DATE_TAKEN', `${region} already has fares that start then.`);
-    }
-    res.status(201).json(adminFareTable(created));
-  });
+  router.post(
+    '/fare-tables',
+    audited<AdminFareTable>(db, 'fareTable.create', async (tx, req) => {
+      const input = (req.body ?? {}) as Unchecked<CreateFareTableRequest>;
+      const fares = requireFares(input);
+      if (typeof input.region !== 'string' || !/^[A-Z][A-Z0-9_]{1,49}$/.test(input.region)) {
+        throw badRequest('region must be capitals, digits and _, like KATHMANDU_VALLEY.');
+      }
+      const { region } = input as { region: string };
+      const start = parseTimestamp(input.effectiveFrom);
+      if (start === null) {
+        throw badRequest('effectiveFrom must be a full time, like 2027-01-01T00:00:00.000Z.');
+      }
+      // Fares work in whole seconds.
+      const effectiveFrom = new Date(epochSeconds(start) * 1000);
+      // A start in the past would change what trips that have not synced yet are charged.
+      // A region with no fares has no trips, so its first table may start at any time.
+      if (
+        effectiveFrom.getTime() <= Date.now() &&
+        (await tx.$count(fareTables, eq(fareTables.region, region))) > 0
+      ) {
+        throw badRequest(`effectiveFrom must be in the future: ${region} already has fares.`);
+      }
+      const [created] = await tx
+        .insert(fareTables)
+        .values({ region, effectiveFrom, ...fares })
+        .onConflictDoNothing()
+        .returning();
+      if (created === undefined) {
+        throw new ApiProblem('FARE_DATE_TAKEN', `${region} already has fares that start then.`);
+      }
+      return { status: 201, body: adminFareTable(created), target: created.id };
+    }),
+  );
 
-  router.put('/fare-tables/:id', async (req, res: Response<AdminFareTable>) => {
-    const fares = requireFares((req.body ?? {}) as Unchecked<EditFareTableRequest>);
-    const thisOne = hasId(fareTables.id, req.params.id);
-    const [updated] = await db
-      .update(fareTables)
-      .set(fares)
-      .where(and(thisOne, gt(fareTables.effectiveFrom, sql`now()`)))
-      .returning();
-    if (updated !== undefined) {
-      res.json(adminFareTable(updated));
-      return;
-    }
-    if ((await db.$count(fareTables, thisOne)) === 0) {
-      throw new ApiProblem('UNKNOWN_FARE_TABLE', 'There is no such fare table.');
-    }
-    throw new ApiProblem(
-      'FARE_TABLE_IN_USE',
-      'These fares have already started. Add a new table with a later start instead.',
-    );
-  });
+  router.put(
+    '/fare-tables/:id',
+    audited<AdminFareTable>(db, 'fareTable.edit', async (tx, req) => {
+      const fares = requireFares((req.body ?? {}) as Unchecked<EditFareTableRequest>);
+      const thisOne = hasId(fareTables.id, req.params.id);
+      const [before] = await tx.select().from(fareTables).where(thisOne).for('update');
+      if (before === undefined) {
+        throw new ApiProblem('UNKNOWN_FARE_TABLE', 'There is no such fare table.');
+      }
+      const [updated] = await tx
+        .update(fareTables)
+        .set(fares)
+        // Not now(), which is when the transaction began: it may have waited since.
+        .where(and(thisOne, gt(fareTables.effectiveFrom, sql`clock_timestamp()`)))
+        .returning();
+      if (updated === undefined) {
+        throw new ApiProblem(
+          'FARE_TABLE_IN_USE',
+          'These fares have already started. Add a new table with a later start instead.',
+        );
+      }
+      return { body: adminFareTable(updated), target: updated.id, before: adminFareTable(before) };
+    }),
+  );
 
   return router;
 }

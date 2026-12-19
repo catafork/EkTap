@@ -42,7 +42,7 @@ Any route can answer:
 | --- | --- | --- |
 | 400 | `BAD_REQUEST` | Something sent is missing or wrong. `message` says what. |
 | 404 | `NOT_FOUND` | There is no route at this address |
-| 413 | `TOO_LARGE` | The body is over 100 KB |
+| 413 | `TOO_LARGE` | The body is over 100 KB, or over 3 MB when applying for a student or senior fare |
 | 500 | `SERVER_ERROR` | Something broke on the server. Trying again may work. |
 
 Every website route except health can also answer:
@@ -270,6 +270,9 @@ are accepted and marked for review. Later ones are `rejected`.
 | `unknown_card` | No such card. Nothing charged. |
 | `no_open_trip` | A tap out with no trip to close. Nothing charged. |
 | `rejected` | Unusable. Saved for a person to look at. Do not send it again. |
+
+`fare` is optional: what the phone showed, in paisa. The card is always charged
+`serverFare`, and an admin sees where the two differ (see "Admin: anomalies").
 
 `staleClosed` counts trips closed because the same card boarded twice.
 
@@ -573,7 +576,8 @@ Block a card. Phones refuse it after their next sync.
 ### POST /api/admin/cards/:uid/unblock
 
 Make a blocked card work again. Input, output and errors are the same as for
-`block`. The new reason replaces the old one.
+`block`. The new reason replaces the old one. A lost card that was replaced stays
+blocked: 409 `CARD_REPLACED`.
 
 - **Role:** `ADMIN`
 
@@ -813,8 +817,9 @@ Mark a payout as failed, for a transfer that bounced. Its money is owed again.
 ### POST /api/admin/daily-job
 
 Run the daily job by hand. In this order it closes trips open for over 12 hours,
-asks the payment providers about pending top-ups, and pays out yesterday in
-Nepal, with any earlier day that was missed. Running it again does nothing twice.
+asks the payment providers about pending top-ups, pays out yesterday in Nepal,
+with any earlier day that was missed, moves the balances of lost cards, and deletes
+ID photos that could not be deleted before. Running it again does nothing twice.
 
 - **Role:** `ADMIN`
 - **Input:** none
@@ -836,6 +841,8 @@ Nepal, with any earlier day that was missed. Running it again does nothing twice
     "pending": 0,
     "errors": 0
   },
+  "movedBalances": 1,
+  "deletedPhotos": 0,
   "failedSteps": []
 }
 ```
@@ -1198,6 +1205,384 @@ tier. If the real tap out is uploaded later, the charge is corrected.
 { "closed": 3 }
 ```
 
+## Admin: student and senior applications
+
+A passenger sends a photo of an ID card, and an admin compares it with what they
+wrote. The photo is in private storage. It is deleted as soon as there is a
+decision, and of the ID number only the last 4 characters are ever stored.
+
+### GET /api/admin/verifications
+
+Applications, the newest first.
+
+- **Role:** `ADMIN`
+- **Input:** `?status=` (`PENDING`, `APPROVED` or `REJECTED`; all when left out),
+  `?limit=`, `?cursor=`
+- **Output:** `Page<AdminVerification>`, without photos
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "2f1f6f0e-5f6b-4a53-8a0e-1d2c3b4a5f60",
+      "cardUid": "04A22B1C5D8001",
+      "type": "STUDENT",
+      "institution": "Everest Secondary School",
+      "idLast4": "4417",
+      "status": "PENDING",
+      "rejectReason": null,
+      "tierExpiry": null,
+      "createdAt": "2026-12-19T10:00:00.000Z",
+      "decidedAt": null,
+      "applicantEmail": "passenger@ektap.test",
+      "currentTier": "REGULAR"
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### GET /api/admin/verifications/:id
+
+One application, with a link to its photo.
+
+- **Role:** `ADMIN`
+- **Output:** `AdminVerificationDetail`. `photoUrl` works for 5 minutes, for
+  anyone who has it: put it in an `<img>` and nowhere else. Ask again for a new
+  one. It is `null` once there is a decision.
+- **Errors:** 404 `UNKNOWN_VERIFICATION`, 503 `PHOTOS_NOT_AVAILABLE`
+
+`GET /api/admin/verifications/2f1f6f0e-5f6b-4a53-8a0e-1d2c3b4a5f60`
+
+### POST /api/admin/verifications/:id/approve
+
+Give the card its new tier until a date. Phones get it at their next sync. A trip
+that is already open keeps the tier it began with.
+
+- **Role:** `ADMIN`
+- **Input:** `ApproveRequest`. `tierExpiry` is a future time, and the card is
+  `REGULAR` again after it.
+- **Output:** the decided `AdminVerification`
+- **Errors:** 404 `UNKNOWN_VERIFICATION`, 400 `INVALID_TIER_EXPIRY`, 409
+  `ALREADY_DECIDED`, 409 `CARD_CHANGED_HANDS` (the applicant does not hold the
+  card any more: reject it)
+
+```json
+{ "tierExpiry": "2027-12-31T18:15:00.000Z" }
+```
+
+### POST /api/admin/verifications/:id/reject
+
+Turn an application down. The passenger sees the reason and can apply again.
+
+- **Role:** `ADMIN`
+- **Input:** `RejectRequest`. The reason is 1 to 200 characters.
+- **Output:** the decided `AdminVerification`
+- **Errors:** 404 `UNKNOWN_VERIFICATION`, 409 `ALREADY_DECIDED`
+
+```json
+{ "reason": "The photo is blurred" }
+```
+
+## Admin: anomalies
+
+Things a person should look at, found by fixed rules. No AI is involved. **A flag
+never changes a fare, a balance or a card.** An admin decides, and each action
+closes the flag.
+
+| `kind` | `severity` | When |
+| --- | --- | --- |
+| `CARD_IN_TWO_PLACES` | `HIGH` | One card was tapped in two places that no vehicle could have gone between in the time. Someone may have copied its id. |
+| `REVOKED_PHONE` | `HIGH` or `MEDIUM` | `HIGH`: a revoked phone is still taking taps, which are not charged. `MEDIUM`: it uploaded taps from before it was revoked, which are. |
+| `BALANCE_FAR_BELOW` | `MEDIUM` | A card is below -Rs 100. Phones should stop it at -Rs 50. |
+| `PHONE_CLOCK` | `MEDIUM` | A phone dated a tap in the future, before there were fares, or over 30 minutes before the phone was paired |
+| `RIDERS_LEFT_OPEN` | `MEDIUM` | A driver pressed End trip with 5 or more riders still on board, on 3 or more runs in 7 days |
+| `FARE_DIFFERS` | `LOW` | The phone showed another fare than the server charged |
+| `REJECTED_TAP` | `LOW` | A phone sent a tap the server could not use. `evidence.event` is that tap. |
+
+The same taps never make two flags. `BALANCE_FAR_BELOW`, `PHONE_CLOCK`,
+`REVOKED_PHONE` and `RIDERS_LEFT_OPEN` come back once a day for as long as they go on.
+
+### GET /api/admin/anomalies
+
+Flags, the newest first.
+
+- **Role:** `ADMIN`
+- **Input:** all optional: `?status=` (`OPEN`, `DISMISSED` or `RESOLVED`),
+  `?kind=`, `?severity=`, `?limit=`, `?cursor=`
+- **Output:** `Page<Anomaly>`. `summary` can be shown as it is. `evidence` has the
+  facts, and its fields depend on the kind.
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "9c3f5a10-7e42-4b8d-b1a6-0f2e4d6c8a11",
+      "kind": "CARD_IN_TWO_PLACES",
+      "severity": "HIGH",
+      "status": "OPEN",
+      "summary": "Card 04A22B1C5D8001 was used in two places 239.1 km apart, 10 min from each other. Someone may have copied it.",
+      "evidence": {
+        "km": 239.1,
+        "minutes": 10,
+        "taps": [
+          { "at": "2026-12-19T09:00:00.000Z", "type": "ON", "lat": 26.45, "lng": 87.27, "plate": "DEMO Ko 1001", "phoneId": "kX2v9Qw1Zr7Tn4Lm8Pb3Yc" },
+          { "at": "2026-12-19T09:10:00.000Z", "type": "ON", "lat": 27.7, "lng": 85.3, "plate": "DEMO Kha 2001", "phoneId": "aB3d5Fg7Hj9Kl2Mn4Pq6Rs" }
+        ]
+      },
+      "card": { "uid": "04A22B1C5D8001", "status": "ACTIVE" },
+      "phone": {
+        "id": "aB3d5Fg7Hj9Kl2Mn4Pq6Rs",
+        "status": "ACTIVE",
+        "plate": "DEMO Kha 2001",
+        "driverName": "Ram"
+      },
+      "createdAt": "2026-12-19T09:12:00.000Z",
+      "note": null,
+      "closedAt": null,
+      "closedByEmail": null
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### GET /api/admin/anomalies/:id
+
+One flag.
+
+- **Role:** `ADMIN`
+- **Output:** `Anomaly`
+- **Errors:** 404 `UNKNOWN_ANOMALY`
+
+`GET /api/admin/anomalies/9c3f5a10-7e42-4b8d-b1a6-0f2e4d6c8a11`
+
+### POST /api/admin/anomalies/:id/dismiss
+
+Close a flag because nothing is wrong.
+
+- **Role:** `ADMIN`
+- **Input:** `NoteRequest`. The note is 1 to 200 characters.
+- **Output:** the changed `Anomaly`, now `DISMISSED`
+- **Errors:** 404 `UNKNOWN_ANOMALY`, 409 `ANOMALY_CLOSED`
+
+```json
+{ "note": "The bus was on a ferry" }
+```
+
+### POST /api/admin/anomalies/:id/block-card
+
+Block the card the flag is about. The note becomes the card's `statusReason`.
+
+- **Role:** `ADMIN`
+- **Input:** `NoteRequest`
+- **Output:** the changed `Anomaly`, now `RESOLVED`
+- **Errors:** 404 `UNKNOWN_ANOMALY`, 409 `ANOMALY_CLOSED`, 400 `BAD_REQUEST` when
+  its `card` is `null`
+
+```json
+{ "note": "Copied card" }
+```
+
+### POST /api/admin/anomalies/:id/revoke-phone
+
+Revoke the phone the flag is about, as its owner can.
+
+- **Role:** `ADMIN`
+- **Input:** `NoteRequest`
+- **Output:** the changed `Anomaly`, now `RESOLVED`
+- **Errors:** 404 `UNKNOWN_ANOMALY`, 409 `ANOMALY_CLOSED`, 400 `BAD_REQUEST` when
+  its `phone` is `null`
+
+```json
+{ "note": "The phone was stolen" }
+```
+
+## Admin: lost cards
+
+### POST /api/admin/cards/:uid/replace
+
+Block a lost card and register a new one for the same holder, with the same tier.
+The balance stays on the old card for 48 hours, for trips on phones that were
+offline. The daily job then moves it through the ledger. Whatever reaches the old
+card even later, a trip or a top-up, is moved as well.
+
+- **Role:** `ADMIN`
+- **Input:** `ReplaceCardRequest`. The new card may not be registered yet.
+- **Output:** 201 with a `CardReplacement`
+- **Errors:** 404 `UNKNOWN_CARD`, 400 `INVALID_CARD_ID`, 409
+  `CARD_ALREADY_REGISTERED`, 409 `CARD_REPLACED`
+
+```json
+{ "newCardUid": "04CC000000000001" }
+```
+
+```json
+{
+  "id": "c0a1b2c3-d4e5-4f60-8a7b-9c8d7e6f5a41",
+  "oldUid": "04A22B1C5D8001",
+  "newUid": "04CC000000000001",
+  "createdAt": "2026-12-19T10:00:00.000Z",
+  "moveAfter": "2026-12-21T10:00:00.000Z",
+  "movedAt": null,
+  "movedPaisa": 0
+}
+```
+
+### GET /api/admin/replacements
+
+Every replaced card, the newest first.
+
+- **Role:** `ADMIN`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<CardReplacement>`. `movedPaisa` is below zero when the old card
+  owed money, which moves too.
+- **Errors:** none of its own
+
+```json
+{ "items": [], "nextCursor": null }
+```
+
+### POST /api/admin/replacements/:id/move-balance
+
+Move the balance now instead of with the next daily job. Pressing it again moves
+nothing twice.
+
+- **Role:** `ADMIN`
+- **Input:** none
+- **Output:** the changed `CardReplacement`
+- **Errors:** 404 `UNKNOWN_REPLACEMENT`, 409 `TOO_EARLY` (the 48 hours are not
+  over), 400 `BALANCE_CAP_EXCEEDED` (the new card is too full; it is tried again
+  every day)
+
+`POST /api/admin/replacements/c0a1b2c3-d4e5-4f60-8a7b-9c8d7e6f5a41/move-balance`
+
+## Admin: Concession record
+
+What students and seniors were not charged, by month, operator and tier. **It is a
+record and nothing more: nobody has agreed to repay these discounts.** Call it
+"Concession record" on the page, show its `note`, and do not call it a subsidy or
+money owed.
+
+It covers trips that were paid for. A trip belongs to the month in Nepal in which
+it began. All three routes take the same filters.
+
+### GET /api/admin/concessions
+
+The totals.
+
+- **Role:** `ADMIN`
+- **Input:** all optional: `?from=` and `?to=` (months like `2026-12`, up to 24 of
+  them; this month when left out), `?operatorId=`, `?tier=` (`STUDENT` or `SENIOR`)
+- **Output:** `ConcessionsResponse`, with no row for what had no trips
+- **Errors:** 404 `UNKNOWN_OPERATOR`
+
+`GET /api/admin/concessions?from=2026-11&to=2026-12`
+
+```json
+{
+  "title": "Concession record",
+  "note": "Discounts given to students and seniors. This is a record only: nobody has agreed to repay them.",
+  "from": "2026-11",
+  "to": "2026-12",
+  "rows": [
+    {
+      "month": "2026-12",
+      "operator": { "id": "KOSHI-FLEET", "name": "Koshi Fleet" },
+      "tier": "STUDENT",
+      "trips": 2,
+      "fullFarePaisa": 4800,
+      "discountPaisa": 2200,
+      "farePaisa": 2600
+    }
+  ],
+  "totalDiscountPaisa": 2200
+}
+```
+
+### GET /api/admin/concessions/trips
+
+The trips behind the totals, the latest first. For the trips of one row, send its
+month as both `from` and `to`, with its operator and tier.
+
+- **Role:** `ADMIN`
+- **Input:** the same filters, `?limit=`, `?cursor=`
+- **Output:** `Page<ConcessionTrip>`. `tripId` opens `GET /api/admin/trips/:id`.
+- **Errors:** 404 `UNKNOWN_OPERATOR`
+
+`GET /api/admin/concessions/trips?from=2026-12&to=2026-12&operatorId=KOSHI-FLEET&tier=STUDENT`
+
+```json
+{
+  "items": [
+    {
+      "tripId": "Vt3kQ9xZ1mB7cD5fG2hJ8w",
+      "month": "2026-12",
+      "operator": { "id": "KOSHI-FLEET", "name": "Koshi Fleet" },
+      "tier": "STUDENT",
+      "startedAt": "2026-12-19T09:30:00.000Z",
+      "plate": "DEMO Kha 2001",
+      "routeName": "Demo route 1",
+      "distanceMetres": 4000,
+      "fullFarePaisa": 2400,
+      "discountPaisa": 1100,
+      "farePaisa": 1300
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### GET /api/admin/concessions/csv
+
+The same trips as a file for a spreadsheet, in rupees, with the total at the end.
+
+- **Role:** `ADMIN`
+- **Input:** the same filters
+- **Output:** `text/csv`, as a download. Fetch it with the login's token.
+- **Errors:** 404 `UNKNOWN_OPERATOR`, 400 `BAD_REQUEST` when there are over 30,000
+  trips
+
+`GET /api/admin/concessions/csv?from=2026-12&to=2026-12`
+
+## Admin: audit log
+
+Every change an admin or an owner makes is written down, in the same moment as the
+change itself. The database refuses to change or delete a line.
+
+### GET /api/admin/audit
+
+The log, the newest first.
+
+- **Role:** `ADMIN`
+- **Input:** all optional: `?target=` (the id of what was changed, like a card's or
+  a vehicle's), `?actorId=` (the person), `?limit=`, `?cursor=`
+- **Output:** `Page<AuditEntry>`. `input` is what was asked for, with any id from
+  the address, and `before` how it was, where that is known. Codes are never in it.
+- **Errors:** none of its own
+
+`GET /api/admin/audit?target=04A22B1C5D8001`
+
+```json
+{
+  "items": [
+    {
+      "id": "e7d6c5b4-a392-4817-9605-f4e3d2c1b0a9",
+      "at": "2026-12-19T10:00:00.000Z",
+      "actor": { "id": "5e0c8a2e-6f0b-4c39-9d8e-0d3f7a1b2c4d", "email": "admin@ektap.test" },
+      "role": "ADMIN",
+      "action": "card.block",
+      "target": "04A22B1C5D8001",
+      "before": { "status": "ACTIVE", "statusReason": null },
+      "input": { "uid": "04A22B1C5D8001", "reason": "Reported lost" }
+    }
+  ],
+  "nextCursor": null
+}
+```
+
 ---
 
 ## Passenger
@@ -1265,7 +1650,7 @@ Let go of a card. The balance stays on it. Linking it again needs a new code.
 ### POST /api/wallet/cards/:uid/report-lost
 
 Block a lost card. Phones refuse it after their next sync. The balance is kept.
-Only an admin can unblock it.
+Only an admin can unblock it, or give the passenger a new card with the balance.
 
 - **Role:** `PASSENGER`
 - **Input:** none
@@ -1420,6 +1805,62 @@ minutes.
   `PROVIDER_NOT_AVAILABLE`
 
 `POST /api/wallet/topups/0d9f6c0a-9c1e-4f0e-8a59-0c7f6c1f3a21/check`
+
+### GET /api/wallet/verifications
+
+The passenger's applications for a student or senior fare, the newest first.
+
+- **Role:** `PASSENGER`
+- **Input:** `?limit=`, `?cursor=`
+- **Output:** `Page<Verification>`. `status` is `PENDING`, `APPROVED` (until
+  `tierExpiry`) or `REJECTED` (`rejectReason` says why).
+- **Errors:** none of its own
+
+```json
+{
+  "items": [
+    {
+      "id": "2f1f6f0e-5f6b-4a53-8a0e-1d2c3b4a5f60",
+      "cardUid": "04A22B1C5D8001",
+      "type": "STUDENT",
+      "institution": "Everest Secondary School",
+      "idLast4": "4417",
+      "status": "PENDING",
+      "rejectReason": null,
+      "tierExpiry": null,
+      "createdAt": "2026-12-19T10:00:00.000Z",
+      "decidedAt": null
+    }
+  ],
+  "nextCursor": null
+}
+```
+
+### POST /api/wallet/verifications
+
+Apply for a student or senior fare on one of the passenger's cards. Tell them that
+the photo is deleted after the decision, and that only the last 4 characters of the
+ID number are kept.
+
+- **Role:** `PASSENGER`
+- **Input:** `ApplyRequest`. `photo` is a JPEG, PNG or WebP of up to 2 MB, as base64
+  or as the `data:` address that `FileReader.readAsDataURL` gives. Phone cameras
+  make larger ones, so shrink it first. `idNumber` is 5 to 30 characters.
+  `institution` may be left out for `SENIOR`.
+- **Output:** 201 with a `Verification`
+- **Errors:** 400 `INVALID_PHOTO`, 413 `TOO_LARGE`, 404 `UNKNOWN_CARD`, 409
+  `CARD_BLOCKED`, 409 `ALREADY_APPLIED` (one application per card waits at a time),
+  503 `PHOTOS_NOT_AVAILABLE` (nothing was saved: try again later)
+
+```json
+{
+  "cardUid": "04A22B1C5D8001",
+  "type": "STUDENT",
+  "institution": "Everest Secondary School",
+  "idNumber": "ESS-2026-4417",
+  "photo": "data:image/jpeg;base64,/9j/4AAQSkZJRg..."
+}
+```
 
 ### GET /api/payments/:provider/return/:id
 

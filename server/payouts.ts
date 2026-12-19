@@ -11,8 +11,8 @@ import { randomUUID } from 'node:crypto';
 import { and, eq, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type { Page, Payout, PayoutLine, RunPayoutsResponse } from '../shared/api.js';
-import { PAISA_PER_RUPEE } from '../shared/money.js';
 import { addDays, nepalDay, nepalDayStart } from '../shared/nepalTime.js';
+import { csvFile, csvRupees, csvText, nepalClock } from './csv.js';
 import type { Db } from './db/client.js';
 import { drivers, ledgerTransactions, operators, payoutEntries, payouts } from './db/schema.js';
 import { ApiProblem } from './errors.js';
@@ -354,28 +354,6 @@ export async function listPayoutLines(
 
 // ---- CSV ----
 
-/** A text cell. A leading = + - or @ would make a spreadsheet run it as a formula. */
-function csvText(text: string | null): string {
-  const safe = /^[=+\-@\t\r]/.test(text ?? '') ? `'${text}` : (text ?? '');
-  return `"${safe.replaceAll('"', '""')}"`;
-}
-
-/** Paisa as rupees with two decimals, worked out without ever dividing into a fraction. */
-function csvRupees(paisa: number | null): string {
-  if (paisa === null) return '';
-  const whole = Math.abs(paisa);
-  const rupees = Math.floor(whole / PAISA_PER_RUPEE);
-  return `${paisa < 0 ? '-' : ''}${rupees}.${String(whole % PAISA_PER_RUPEE).padStart(2, '0')}`;
-}
-
-/** The time in Nepal, as 2026-12-19 08:15. */
-function nepalClock(at: Date): string {
-  const day = nepalDay(at);
-  const minutes = Math.floor((at.getTime() - (nepalDayStart(day) as Date).getTime()) / 60_000);
-  const two = (n: number) => String(n).padStart(2, '0');
-  return `${day} ${two(Math.floor(minutes / 60))}:${two(minutes % 60)}`;
-}
-
 /** A whole statement for a spreadsheet, the earliest trip first and the total last. */
 export async function payoutCsv(db: Db, payout: Payout): Promise<string> {
   const rows = await selectLines(db, payout.id).orderBy(LINE_TIME, LINE_KEY);
@@ -394,8 +372,7 @@ export async function payoutCsv(db: Db, payout: Payout): Promise<string> {
     ),
     `"Total",,,,,,${csvRupees(payout.amountPaisa)}`,
   ];
-  // The mark at the start tells Excel that this is UTF-8, for names in Nepali.
-  return `\uFEFF${lines.join('\r\n')}\r\n`;
+  return csvFile(lines);
 }
 
 export function payoutFileName(payout: Payout): string {

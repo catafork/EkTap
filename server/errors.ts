@@ -15,6 +15,7 @@ const STATUS: Record<ErrorCode, number> = {
   NOT_AN_OWNER: 400,
   BAD_SIGNATURE: 400,
   PROVIDER_NOT_AVAILABLE: 400,
+  INVALID_PHOTO: 400,
   NOT_SIGNED_IN: 401,
   NOT_PAIRED: 401,
   UNKNOWN_CODE_OR_BUS: 401,
@@ -33,6 +34,9 @@ const STATUS: Record<ErrorCode, number> = {
   UNKNOWN_CARD_OR_CODE: 404,
   UNKNOWN_TOP_UP: 404,
   UNKNOWN_PAYOUT: 404,
+  UNKNOWN_VERIFICATION: 404,
+  UNKNOWN_ANOMALY: 404,
+  UNKNOWN_REPLACEMENT: 404,
   CARD_ALREADY_REGISTERED: 409,
   LAST_ADMIN: 409,
   FARE_TABLE_IN_USE: 409,
@@ -44,10 +48,17 @@ const STATUS: Record<ErrorCode, number> = {
   CARD_BLOCKED: 409,
   TOP_UP_NOT_HELD: 409,
   PAYOUT_FAILED: 409,
+  ALREADY_APPLIED: 409,
+  ALREADY_DECIDED: 409,
+  CARD_CHANGED_HANDS: 409,
+  ANOMALY_CLOSED: 409,
+  CARD_REPLACED: 409,
+  TOO_EARLY: 409,
   TOO_LARGE: 413,
   TOO_MANY_TRIES: 429,
   SERVER_ERROR: 500,
   PROVIDER_UNREACHABLE: 502,
+  PHOTOS_NOT_AVAILABLE: 503,
 };
 
 /** A request that cannot be carried out. Throw it from any route. */
@@ -61,6 +72,9 @@ export class ApiProblem extends Error {
     this.status = status;
   }
 }
+
+/** Postgres's code for a row that breaks a unique index. */
+export const UNIQUE_VIOLATION = '23505';
 
 /** What Postgres said, when it was Postgres. Drizzle wraps its errors and repeats the query's data. */
 export function causeOf(error: unknown): { code?: unknown; message?: string } {

@@ -73,8 +73,23 @@ export const onlineProviders = ['ESEWA', 'MOCK'] as const;
 export const topupProviderEnum = pgEnum('topup_provider', ['CASH', ...onlineProviders]);
 export const topupStatusEnum = pgEnum('topup_status', ['PENDING', 'PAID', 'FAILED']);
 export const topupReviewEnum = pgEnum('topup_review', ['OVER_LIMIT', 'AMOUNT_DIFFERS', 'UNCLEAR']);
+export const anomalySeverityEnum = pgEnum('anomaly_severity', ['LOW', 'MEDIUM', 'HIGH']);
+/** RESOLVED: the card was blocked or the phone revoked because of it. */
+export const anomalyStatusEnum = pgEnum('anomaly_status', ['OPEN', 'DISMISSED', 'RESOLVED']);
+export const verificationStatusEnum = pgEnum('verification_status', [
+  'UPLOADING',
+  'PENDING',
+  'APPROVED',
+  'REJECTED',
+]);
 export const payoutStatusEnum = pgEnum('payout_status', ['PENDING', 'SENT', 'FAILED']);
-export const ledgerKindEnum = pgEnum('ledger_kind', ['TOP_UP', 'FARE', 'PAYOUT', 'REVERSAL']);
+export const ledgerKindEnum = pgEnum('ledger_kind', [
+  'TOP_UP',
+  'FARE',
+  'PAYOUT',
+  'REVERSAL',
+  'TRANSFER',
+]);
 export const ledgerAccountEnum = pgEnum('ledger_account', [
   'EXTERNAL_CASH',
   'CARD_FLOAT',
@@ -339,6 +354,7 @@ export const trips = pgTable(
     index('trips_card').on(table.cardId),
     index('trips_operator_started').on(table.operatorId, table.startedAt),
     index('trips_vehicle_started').on(table.vehicleId, table.startedAt),
+    index('trips_discounted').on(table.startedAt).where(sql`${table.discountPaisa} > 0`),
     uniqueIndex('trips_settle_number').on(table.settleNumber),
     uniqueIndex('trips_one_open_per_run')
       .on(table.cardId, table.deviceId, table.shiftTripId)
@@ -418,9 +434,11 @@ export const readerEvents = pgTable(
     needsReview: boolean('needs_review').notNull().default(false),
     /** What the server charged. Null for a tap-on or a rejected tap. */
     farePaisa: paisa('fare_paisa'),
+    /** What the phone showed. Only ever compared with farePaisa, never charged. */
+    phoneFarePaisa: paisa('phone_fare_paisa'),
   },
   (table) => [
-    index('reader_events_card').on(table.cardId),
+    index('reader_events_card').on(table.cardId, table.tappedAt),
     index('reader_events_device').on(table.deviceId),
     index('reader_events_trip').on(table.tripId),
   ],
@@ -562,15 +580,109 @@ export const payoutEntries = pgTable(
   ],
 ).enableRLS();
 
-export const anomalies = pgTable('anomalies', {
+/** Something a fixed rule noticed and a person should look at. It never changes a fare. See server/anomalies.ts. */
+export const anomalies = pgTable(
+  'anomalies',
+  {
+    /** Made from the kind and what it is about, so the same thing is never flagged twice. */
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: text('kind').notNull(),
+    severity: anomalySeverityEnum('severity').notNull(),
+    status: anomalyStatusEnum('status').notNull().default('OPEN'),
+    /** What happened, in plain words. */
+    summary: text('summary').notNull(),
+    cardId: varchar('card_id', { length: CARD_ID_MAX_LENGTH }).references(() => cards.id),
+    deviceId: varchar('device_id', { length: DEVICE_ID_MAX_LENGTH }).references(() => devices.id),
+    /** The facts behind it. */
+    details: jsonb('details').notNull(),
+    createdAt: time('created_at').notNull().defaultNow(),
+    /** What the admin who closed it wrote. */
+    note: text('note'),
+    closedBy: uuid('closed_by').references(() => profiles.id),
+    closedAt: time('closed_at'),
+  },
+  (table) => [index('anomalies_created').on(table.createdAt)],
+).enableRLS();
+
+/** A passenger asking for a student or senior fare. */
+export const verifications = pgTable(
+  'verifications',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    cardId: varchar('card_id', { length: CARD_ID_MAX_LENGTH })
+      .notNull()
+      .references(() => cards.id),
+    applicantId: uuid('applicant_id')
+      .notNull()
+      .references(() => profiles.id),
+    tier: tierEnum('tier').notNull(),
+    institution: text('institution'),
+    /** The whole number is never stored. */
+    idLast4: text('id_last4').notNull(),
+    /** Where the photo is in private storage. Null once it has been deleted. */
+    photoPath: text('photo_path'),
+    /** UPLOADING: the photo is not safely stored yet, so nobody sees the application. */
+    status: verificationStatusEnum('status').notNull().default('UPLOADING'),
+    rejectReason: text('reject_reason'),
+    tierExpiry: time('tier_expiry'),
+    createdAt: time('created_at').notNull().defaultNow(),
+    decidedBy: uuid('decided_by').references(() => profiles.id),
+    decidedAt: time('decided_at'),
+  },
+  (table) => [
+    check('verifications_tier', sql`${table.tier} in ('STUDENT', 'SENIOR')`),
+    check('verifications_id', sql`length(${table.idLast4}) = 4`),
+    uniqueIndex('verifications_one_waiting')
+      .on(table.cardId)
+      .where(sql`${table.status} in ('UPLOADING', 'PENDING')`),
+    index('verifications_applicant').on(table.applicantId),
+  ],
+).enableRLS();
+
+/** A lost card and the new one that gets its balance. See server/replacements.ts. */
+export const cardReplacements = pgTable('card_replacements', {
   id: uuid('id').primaryKey().defaultRandom(),
-  kind: text('kind').notNull(),
-  cardId: varchar('card_id', { length: CARD_ID_MAX_LENGTH }).references(() => cards.id),
-  deviceId: varchar('device_id', { length: DEVICE_ID_MAX_LENGTH }).references(() => devices.id),
-  tapEventId: uuid('tap_event_id').references(() => tapEvents.id),
-  details: jsonb('details').notNull(),
+  oldCardId: varchar('old_card_id', { length: CARD_ID_MAX_LENGTH })
+    .notNull()
+    .unique()
+    .references(() => cards.id),
+  newCardId: varchar('new_card_id', { length: CARD_ID_MAX_LENGTH })
+    .notNull()
+    .unique()
+    .references(() => cards.id),
   createdAt: time('created_at').notNull().defaultNow(),
+  /** Trips on buses that were offline have until then to sync. */
+  moveAfter: time('move_after').notNull(),
+  /** When the balance was first moved. Anything that still arrives later is moved as well. */
+  movedAt: time('moved_at'),
+  movedPaisa: paisa('moved_paisa').notNull().default(0),
+  moves: integer('moves').notNull().default(0),
 }).enableRLS();
+
+/**
+ * Who changed what, and when, for every change by an admin or an owner. Written
+ * only by server/audit.ts. A trigger in the trust migration rejects every update
+ * and delete.
+ */
+export const auditLog = pgTable(
+  'audit_log',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    at: time('at').notNull().defaultNow(),
+    /** Null for a command run on the server's own computer. */
+    actorId: uuid('actor_id').references(() => profiles.id),
+    actorRole: text('actor_role').notNull(),
+    /** Like "card.block". */
+    action: text('action').notNull(),
+    /** The id of what was changed. */
+    target: text('target').notNull(),
+    /** How it was before, where that is known. */
+    before: jsonb('before'),
+    /** What was asked for. */
+    input: jsonb('input'),
+  },
+  (table) => [index('audit_log_at').on(table.at), index('audit_log_target').on(table.target)],
+).enableRLS();
 
 /**
  * The ledger. Written only by server/ledger.ts. A trigger in the

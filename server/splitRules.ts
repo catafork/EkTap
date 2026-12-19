@@ -181,7 +181,7 @@ export async function setOwnerPercent(
 export function currentOwnerPercent(operatorId: SQL): SQL<number> {
   return sql<number>`coalesce((
     select r.owner_percent from split_rules r
-    where r.operator_id = ${operatorId} and r.vehicle_id is null and r.starts_at <= now()
+    where r.operator_id = ${operatorId} and r.vehicle_id is null and r.starts_at <= ${new Date().toISOString()}::timestamptz
     order by r.starts_at desc, r.created_at desc limit 1
   ), 100)`;
 }

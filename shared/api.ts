@@ -57,6 +57,20 @@ export type ErrorCode =
   // Payouts
   | 'UNKNOWN_PAYOUT'
   | 'PAYOUT_FAILED'
+  // Student and senior applications
+  | 'INVALID_PHOTO'
+  | 'PHOTOS_NOT_AVAILABLE'
+  | 'ALREADY_APPLIED'
+  | 'UNKNOWN_VERIFICATION'
+  | 'ALREADY_DECIDED'
+  | 'CARD_CHANGED_HANDS'
+  // Anomalies
+  | 'UNKNOWN_ANOMALY'
+  | 'ANOMALY_CLOSED'
+  // Lost cards
+  | 'CARD_REPLACED'
+  | 'UNKNOWN_REPLACEMENT'
+  | 'TOO_EARLY'
   | 'BAD_SIGNATURE'
   | 'PROVIDER_NOT_AVAILABLE'
   | 'PROVIDER_UNREACHABLE'
@@ -156,8 +170,9 @@ export type TapEvent = {
   lng?: number | null;
   /** When the phone's clock says the tap was made. */
   deviceTs: string;
-  /** Sent by the app, not used: the server works from deviceTs and its own fares. */
+  /** Sent by the app, not used: the server works from deviceTs. */
   ts?: number;
+  /** What the phone showed, in paisa. Never charged, only compared with the server's own fare. */
   fare?: number | null;
 };
 
@@ -256,6 +271,10 @@ export type DailyJobResponse = {
   closedTrips: number | null;
   topUps: CheckPendingResponse | null;
   payouts: RunPayoutsResponse | null;
+  /** Balances of lost cards that were moved to their new cards. */
+  movedBalances: number | null;
+  /** ID photos that were still stored after their decision. */
+  deletedPhotos: number | null;
   /** The names of the steps that failed. Empty when all went well. */
   failedSteps: string[];
 };
@@ -485,7 +504,160 @@ export type CheckPendingResponse = {
   notAnswered: number;
 };
 
+/** POST /api/admin/cards/:uid/replace */
+export type ReplaceCardRequest = { newCardUid: string };
+
+/** GET /api/admin/replacements, in pages, and the answer to each change of one */
+export type CardReplacement = {
+  id: string;
+  oldUid: string;
+  newUid: string;
+  createdAt: string;
+  /** The balance waits until then for trips that have not synced yet. */
+  moveAfter: string;
+  /** Null until it has moved. */
+  movedAt: string | null;
+  /** Everything moved so far. Below zero when the old card owed money. */
+  movedPaisa: number;
+};
+
+/** GET /api/admin/verifications?status=, in pages, and the answer to each decision */
+export type AdminVerification = Verification & {
+  applicantEmail: string | null;
+  currentTier: Tier;
+};
+
+/** GET /api/admin/verifications/:id */
+export type AdminVerificationDetail = AdminVerification & {
+  /** Works for 5 minutes. Null once there is a decision, as the photo is deleted then. */
+  photoUrl: string | null;
+};
+
+/** POST /api/admin/verifications/:id/approve */
+export type ApproveRequest = { tierExpiry: string };
+
+/** POST /api/admin/verifications/:id/reject */
+export type RejectRequest = { reason: string };
+
+export type AnomalyKind =
+  | 'CARD_IN_TWO_PLACES'
+  | 'FARE_DIFFERS'
+  | 'BALANCE_FAR_BELOW'
+  | 'PHONE_CLOCK'
+  | 'REVOKED_PHONE'
+  | 'REJECTED_TAP'
+  | 'RIDERS_LEFT_OPEN';
+export type AnomalySeverity = 'LOW' | 'MEDIUM' | 'HIGH';
+
+/** GET /api/admin/anomalies?status=&kind=&severity=, in pages, /anomalies/:id, and each action on one */
+export type Anomaly = {
+  id: string;
+  kind: AnomalyKind;
+  severity: AnomalySeverity;
+  /** RESOLVED: the card was blocked or the phone revoked because of it. */
+  status: 'OPEN' | 'DISMISSED' | 'RESOLVED';
+  /** What happened, in plain words. */
+  summary: string;
+  /** The facts behind it. What is in here depends on the kind. */
+  evidence: Record<string, unknown>;
+  card: { uid: string; status: 'ACTIVE' | 'BLOCKED' } | null;
+  phone: {
+    id: string;
+    status: 'ACTIVE' | 'REVOKED';
+    plate: string;
+    driverName: string;
+  } | null;
+  createdAt: string;
+  note: string | null;
+  closedAt: string | null;
+  closedByEmail: string | null;
+};
+
+/** POST /api/admin/anomalies/:id/dismiss, /block-card and /revoke-phone */
+export type NoteRequest = { note: string };
+
+/** GET /api/admin/concessions?from=&to=&operatorId=&tier= */
+export type ConcessionsResponse = {
+  title: string;
+  /** What this record is and is not. Show it with the figures. */
+  note: string;
+  /** Months in Nepal, like 2026-12. */
+  from: string;
+  to: string;
+  rows: {
+    month: string;
+    operator: { id: string; name: string };
+    tier: 'STUDENT' | 'SENIOR';
+    trips: number;
+    fullFarePaisa: number;
+    discountPaisa: number;
+    farePaisa: number;
+  }[];
+  totalDiscountPaisa: number;
+};
+
+/** GET /api/admin/concessions/trips, in pages, with the same filters */
+export type ConcessionTrip = {
+  tripId: string;
+  month: string;
+  operator: { id: string; name: string };
+  tier: 'STUDENT' | 'SENIOR';
+  startedAt: string;
+  plate: string;
+  routeName: string;
+  /** Null for a trip with no tap-out. */
+  distanceMetres: number | null;
+  fullFarePaisa: number;
+  discountPaisa: number;
+  farePaisa: number;
+};
+
+/** GET /api/admin/audit?target=&actorId=, in pages */
+export type AuditEntry = {
+  id: string;
+  at: string;
+  /** Null for a command run on the server's own computer. */
+  actor: { id: string; email: string | null } | null;
+  /** ADMIN, OWNER or COMMAND. */
+  role: string;
+  /** Like "card.block". */
+  action: string;
+  /** The id of what was changed. */
+  target: string;
+  /** How it was before, where that is known. */
+  before: unknown;
+  /** What was asked for. */
+  input: unknown;
+};
+
 // ---- Passenger ----
+
+/** POST /api/wallet/verifications */
+export type ApplyRequest = {
+  cardUid: string;
+  type: 'STUDENT' | 'SENIOR';
+  /** The school or college. Not needed for SENIOR. */
+  institution?: string | null;
+  /** Only its last 4 characters are kept. */
+  idNumber: string;
+  /** A JPEG, PNG or WebP of up to 2 MB, as base64 or as a data: address. */
+  photo: string;
+};
+
+/** GET /api/wallet/verifications, in pages */
+export type Verification = {
+  id: string;
+  cardUid: string;
+  type: 'STUDENT' | 'SENIOR';
+  institution: string | null;
+  idLast4: string;
+  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  rejectReason: string | null;
+  /** When the new fare ends. Null unless approved. */
+  tierExpiry: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+};
 
 /** GET /api/wallet/cards, in pages, and each change of one */
 export type WalletCard = {

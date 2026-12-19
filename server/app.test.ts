@@ -20,7 +20,7 @@ let server: Server;
 beforeAll(async () => {
   const app = createApp(await createTestDb(), async (token) =>
     token in TOKENS ? { id: TOKENS[token], email: null } : null,
-    { payments: {}, sendTransfer: simulatedTransfer, cronSecret: undefined },
+    { payments: {}, sendTransfer: simulatedTransfer, photos: null, cronSecret: undefined },
   );
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => resolve());

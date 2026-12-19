@@ -479,6 +479,8 @@ describe('the daily job', () => {
       closedTrips: 1,
       topUps: { checked: 0, paid: 0, failed: 0, notAnswered: 0 },
       payouts: expect.objectContaining({ day: daysAgo(1), created: 2, sent: 2, errors: 0 }),
+      movedBalances: 0,
+      deletedPhotos: 0,
       failedSteps: [],
     });
     expect(amounts(await list())).toEqual([
@@ -491,7 +493,7 @@ describe('the daily job', () => {
 
   it('takes yesterday from the clock in Nepal, however late it starts', async () => {
     const { db } = await start();
-    const services = { payments: {}, sendTransfer: simulatedTransfer, cronSecret: undefined };
+    const services = { payments: {}, sendTransfer: simulatedTransfer, photos: null, cronSecret: undefined };
     const dayPaid = async (now: string) =>
       (await runDailyJob(db, services, new Date(now))).payouts?.day;
     // Midnight in Nepal is 18:15 UTC.

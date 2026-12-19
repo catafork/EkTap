@@ -11,11 +11,17 @@ import type {
   AdminFareTable,
   AdminOperator,
   AdminTopUp,
+  AdminVerificationDetail,
+  Anomaly,
   ApiError,
+  AuditEntry,
   BriefingResponse,
   BusesResponse,
+  CardReplacement,
   ClaimCodeResponse,
   ClearingResponse,
+  ConcessionsResponse,
+  ConcessionTrip,
   DailyJobResponse,
   LeaseComparisonResponse,
   OwnerDriver,
@@ -32,6 +38,7 @@ import type {
   TopUp,
   TripDetail,
   UnknownCard,
+  Verification,
   WalletCard,
 } from '../shared/api.js';
 import { PAISA_PER_RUPEE } from '../shared/money.js';
@@ -40,12 +47,21 @@ import { nepaliDigits, nepaliRupees } from '../shared/nepali.js';
 import { runCardCommand } from './cardCommands.js';
 import { SIGN_IN_MAX_WRONG_TRIES } from './config.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
-import { anomalies, devices, fareTables, ledgerEntries, readerEvents } from './db/schema.js';
+import {
+  anomalies,
+  cardReplacements,
+  cards,
+  devices,
+  fareTables,
+  ledgerEntries,
+  readerEvents,
+} from './db/schema.js';
 import { DEMO_USERS } from './db/testDb.js';
 import { encode, startFakeEsewa } from './fakeEsewa.js';
 import { driverPayablePaisa, postTransaction } from './ledger.js';
 import { runPayouts, simulatedTransfer } from './payouts.js';
 import {
+  application,
   as,
   balance,
   CRON_SECRET,
@@ -65,7 +81,7 @@ const [REGULAR, STUDENT] = DEMO_CARDS;
 const esewa = await startFakeEsewa();
 /** While true, the pretend bank breaks down when it is asked to pay a driver. */
 let bankBreaksForDrivers = false;
-const { db, call, close } = await startTestApi({ ESEWA: esewa.provider }, async (transfer) => {
+const { db, call, close, photos } = await startTestApi({ ESEWA: esewa.provider }, async (transfer) => {
   if (bankBreaksForDrivers && transfer.payeeName.startsWith('Demo driver')) {
     throw new Error('the bank stopped answering (on purpose)');
   }
@@ -192,7 +208,8 @@ await story('Good and bad taps arrive together, from a phone set to 2020', async
   check('The bad tap is rejected', answer(bad)?.status, 'rejected');
   check('The good taps go through', [answer(on)?.status, answer(off)?.status], ['accepted', 'accepted']);
   check("The ride is priced at today's student fare, Rs 18", answer(off)?.serverFare, 1800);
-  check('The bad tap is saved for review', (await db.select().from(anomalies)).length, 1);
+  const kept = await db.$count(anomalies, eq(anomalies.kind, 'REJECTED_TAP'));
+  check('The bad tap is saved for review', kept, 1);
 });
 
 await story('A phone sends the same taps five times at once', async () => {
@@ -649,6 +666,110 @@ await story('An owner changes the split, and compares EkTap with a lease', async
     week.totals.lease.ownerPaisa + week.totals.lease.driverPaisa,
     week.totals.ektap.ownerPaisa + week.totals.ektap.driverPaisa,
   );
+});
+
+/** A new card for the passenger's login, with Rs 500 on it. */
+async function newCard(uid: string): Promise<void> {
+  await as(call, 'admin')('POST', '/cards', { uid, tier: 'REGULAR', openingBalancePaisa: 50_000 });
+  await db.update(cards).set({ holderId: DEMO_USERS.passenger }).where(eq(cards.tagSerial, uid));
+}
+
+await story('A passenger proves to be a student while on a bus', async () => {
+  await pairBoth();
+  const uid = '04CC000000000001';
+  await newCard(uid);
+  const admin = as(call, 'admin');
+  const wallet = as(call, 'passenger', '/wallet');
+  const now = Date.now();
+  const first = { tripClientId: 'before-approval' };
+  await sync(call, bus.token, [tapAt(new Date(now), 'ON', uid, 0, first)]);
+
+  const fake = await wallet('POST', '/verifications', { ...application(uid), photo: btoa('<html>') });
+  check('A file that is not a photo is refused', fake.status, 400);
+  const { id, idLast4 } = (await wallet<Verification>('POST', '/verifications', application(uid))).body;
+  check('Only the end of the ID number is kept', idLast4, '4417');
+  const opened = await admin<AdminVerificationDetail>('GET', `/verifications/${id}`);
+  check('The admin gets a link to the photo', opened.body.photoUrl !== null, true);
+  await admin('POST', `/verifications/${id}/approve`, { tierExpiry: '2030-12-31T18:15:00.000Z' });
+  check('After the decision the photo is gone', photos.files.size, 0);
+
+  const second = { tripClientId: 'after-approval' };
+  const { results } = await sync(call, bus.token, [
+    tapAt(new Date(now + 1000), 'OFF', uid, 4, first),
+    tapAt(new Date(now + 2000), 'ON', uid, 4, second),
+    tapAt(new Date(now + 3000), 'OFF', uid, 8, second),
+  ]);
+  const [openTrip, , nextTrip] = results.map((result) => result.serverFare ?? 0);
+  check('The trip that was open keeps the full fare, and the next one is cheaper', nextTrip < openTrip, true);
+});
+
+await story('Someone copies a card', async () => {
+  await pairBoth();
+  const uid = '04CC000000000002';
+  await newCard(uid);
+  const admin = as(call, 'admin');
+  const now = Date.now();
+  await sync(call, bus.token, [tapAt(new Date(now), 'ON', uid, 0)]);
+  await sync(call, tempo.token, [tapAt(new Date(now + 60_000), 'ON', uid, 0, { lat: 26.45, lng: 87.27 })]);
+  const path = '/anomalies?kind=CARD_IN_TWO_PLACES&status=OPEN';
+  const [flag, ...more] = (await admin<Page<Anomaly>>('GET', path)).body.items;
+  console.log(`  "${flag.summary}"`);
+  check('The card in two cities is flagged once', [flag.card?.uid, more.length], [uid, 0]);
+  check('But nothing happens to it by itself', flag.card?.status, 'ACTIVE');
+  const { body } = await admin<Anomaly>('POST', `/anomalies/${flag.id}/block-card`, { note: 'Copied' });
+  check('The admin blocks it from there', [body.status, body.card?.status], ['RESOLVED', 'BLOCKED']);
+});
+
+await story('A passenger loses a card while a bus is offline', async () => {
+  await pairBoth();
+  const [oldUid, newUid] = ['04CC000000000003', '04CC000000000004'];
+  await newCard(oldUid);
+  const admin = as(call, 'admin');
+  const { body: replacement } = await admin<CardReplacement>('POST', `/cards/${oldUid}/replace`, {
+    newCardUid: newUid,
+  });
+  const move = () => admin('POST', `/replacements/${replacement.id}/move-balance`);
+  check('The balance waits 48 hours', (await move()).status, 409);
+  const now = Date.now();
+  const { results } = await sync(call, bus.token, [
+    tapAt(new Date(now - 2000), 'ON', oldUid, 0),
+    tapAt(new Date(now - 1000), 'OFF', oldUid, 4),
+  ]);
+  // As if two days had passed.
+  await db.update(cardReplacements).set({ moveAfter: new Date() });
+  await move();
+  await move();
+  check('Then the new card has it, less the late trip', await cardPaisa(newUid), 50_000 - (results[1].serverFare ?? 0));
+  check('And the old one is empty', await cardPaisa(oldUid), 0);
+});
+
+await story('An admin looks at the Concession record and the audit log', async () => {
+  const admin = as(call, 'admin');
+  const { body: record } = await admin<ConcessionsResponse>(
+    'GET',
+    `/concessions?from=${nepalDay(yesterday(8)).slice(0, 7)}`,
+  );
+  check('It has discounts', record.totalDiscountPaisa > 0, true);
+  console.log(`  "${record.note}"`);
+  const [row] = record.rows;
+  const { items } = (
+    await admin<Page<ConcessionTrip>>(
+      'GET',
+      `/concessions/trips?limit=100&from=${row.month}&to=${row.month}&operatorId=${row.operator.id}&tier=${row.tier}`,
+    )
+  ).body;
+  check(
+    'The trips of the first row add up to it',
+    [items.length, items.reduce((sum, trip) => sum + trip.discountPaisa, 0)],
+    [row.trips, row.discountPaisa],
+  );
+  const log = (await admin<Page<AuditEntry>>('GET', '/audit?target=04CC000000000003')).body.items;
+  check(
+    'The log has everything done to the lost card',
+    log.map(({ action }) => action),
+    ['replacement.moveBalance', 'replacement.moveBalance', 'card.replace', 'card.register'],
+  );
+  check('And who did it', new Set(log.map(({ actor }) => actor?.email)), new Set(['admin@ektap.test']));
 });
 
 await close();

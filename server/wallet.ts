@@ -16,22 +16,24 @@ import type {
   Page,
   StartTopUpResponse,
   TopUp,
+  Verification,
   WalletCard,
   WalletTrip,
 } from '../shared/api.js';
 import { isCardId, normaliseCardId } from '../shared/cardId.js';
 import { requireCardId, selectCards, unknownCard } from './cards.js';
 import { CLAIM_CODE_VALID_MS, CLAIM_MAX_WRONG_TRIES } from './config.js';
+import type { Services } from './dailyJob.js';
 import type { Db } from './db/client.js';
 import { cardClaims, cards, trips } from './db/schema.js';
 import { ApiProblem } from './errors.js';
 import { newCode } from './ids.js';
 import type { Unchecked } from './input.js';
 import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
-import type { PaymentProviders } from './payments.js';
 import { selectTrips, tripRecord } from './reports.js';
 import { giveBackTry, takeTry } from './signInTries.js';
 import { checkMyTopUp, getMyTopUp, listMyTopUps, startTopUp } from './topups.js';
+import { applyForTier, listMyVerifications } from './verifications.js';
 
 // ---- Linking ----
 
@@ -155,7 +157,7 @@ function walletCard({ card, balancePaisa, changedAt, pending }: WalletRow): Wall
   };
 }
 
-export function walletRouter(db: Db, providers: PaymentProviders): Router {
+export function walletRouter(db: Db, { payments, photos }: Services): Router {
   const router = Router();
   const me = (res: Response): string => res.locals.user.id;
 
@@ -254,7 +256,7 @@ export function walletRouter(db: Db, providers: PaymentProviders): Router {
 
   router.post('/topups', async (req: Request, res: Response<StartTopUpResponse>) => {
     const origin = `${req.protocol}://${req.host}`;
-    res.status(201).json(await startTopUp(db, providers, me(res), req.body ?? {}, origin));
+    res.status(201).json(await startTopUp(db, payments, me(res), req.body ?? {}, origin));
   });
 
   router.get('/topups/:id', async (req, res: Response<TopUp>) => {
@@ -262,7 +264,17 @@ export function walletRouter(db: Db, providers: PaymentProviders): Router {
   });
 
   router.post('/topups/:id/check', async (req, res: Response<TopUp>) => {
-    res.json(await checkMyTopUp(db, providers, me(res), req.params.id));
+    res.json(await checkMyTopUp(db, payments, me(res), req.params.id));
+  });
+
+  // ---- Student and senior fares ----
+
+  router.get('/verifications', async (req, res: Response<Page<Verification>>) => {
+    res.json(await listMyVerifications(db, me(res), req.query));
+  });
+
+  router.post('/verifications', async (req: Request, res: Response<Verification>) => {
+    res.status(201).json(await applyForTier(db, photos, me(res), req.body ?? {}));
   });
 
   return router;

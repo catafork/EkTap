@@ -4,6 +4,8 @@ import {
   MAX_FIX_ACCURACY_METRES,
   STRAIGHT_LINE_ROAD_FACTOR,
   addFix,
+  isImpossibleMove,
+  metresAlongRoute,
   newOdometer,
   roundCoordinate,
   straightLineMetres,
@@ -173,5 +175,29 @@ describe('tripDistanceMetres', () => {
         odometerAtTapOut: 500,
       }),
     ).toBe(0);
+  });
+});
+
+describe('isImpossibleMove', () => {
+  const kathmandu = { lat: 27.7, lng: 85.32 };
+  const biratnagar = { lat: 26.45, lng: 87.27 };
+
+  it('notices a card in two cities at once, and allows a bus or a plane', () => {
+    expect(isImpossibleMove(kathmandu, biratnagar, 0)).toBe(true);
+    expect(isImpossibleMove(kathmandu, biratnagar, 30 * 60)).toBe(true);
+    expect(isImpossibleMove(kathmandu, biratnagar, 3 * 60 * 60)).toBe(false);
+  });
+
+  it('says nothing about taps near each other', () => {
+    expect(isImpossibleMove(kathmandu, { lat: 27.71, lng: 85.33 }, 0)).toBe(false);
+  });
+});
+
+describe('metresAlongRoute', () => {
+  it('adds up the lines between stops, and goes on from a distance that is known', () => {
+    const stop = (lat: number, manualMetres: number | null = null) => ({ lat, lng: 87, manualMetres });
+    expect(metresAlongRoute([stop(26), stop(26.01), stop(26.02)])).toEqual([0, 1112, 2224]);
+    expect(metresAlongRoute([stop(26), stop(26.01, 1500), stop(26.02)])).toEqual([0, 1500, 2612]);
+    expect(metresAlongRoute([])).toEqual([]);
   });
 });
