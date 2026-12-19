@@ -181,7 +181,7 @@ export function Home() {
         </div>
       </section>
 
-      <section className="rounded-[2rem] bg-[#0a5c42] p-8 text-white sm:p-12">
+      <section className="rounded-[2rem] bg-[#0a5c42] p-8 text-white ring-1 ring-transparent sm:p-12 dark:ring-white/10">
         <h2 className="max-w-xl text-3xl font-bold tracking-tight text-balance sm:text-4xl">
           Own a bus? Know what it earned before it is back.
         </h2>

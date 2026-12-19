@@ -3,6 +3,7 @@ import type { Role } from '../../shared/roles';
 import { useAccount } from '@/auth/useRole';
 import { AccountMenu } from '@/components/AreaLayout';
 import { Button } from '@/components/Button';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { Logo } from '@/Logo';
 
 /** Each role's own pages. */
@@ -18,7 +19,7 @@ export function PublicLayout() {
   return (
     <>
       <header className="bar-glass sticky top-0 z-40">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:px-8">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-1.5 px-4 sm:gap-2 sm:px-8">
           <Link to="/" className="mr-auto flex items-center gap-2.5 font-display text-xl font-bold">
             <Logo className="size-8" />
             EkTap
@@ -29,6 +30,7 @@ export function PublicLayout() {
           >
             For drivers
           </NavLink>
+          <ThemeToggle />
           {account === null && (
             <>
               <Button asChild variant="ghost">

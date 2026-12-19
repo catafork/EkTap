@@ -2,7 +2,7 @@
 @import '@fontsource-variable/anek-latin/wght.css';
 
 /* Dark mode follows the device setting. */
-@custom-variant dark (@media (prefers-color-scheme: dark));
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
 
 @theme inline {
   /* Reading text is the device's own font, and so is all Nepali. Headings are Anek. */
@@ -71,51 +71,74 @@
  * One green, for what can be done and where you are. What is fine stays plain, so
  * that orange (look at this) and red (this cannot be undone) stand out.
  */
-:root {
-  --background: #f0f3f1;
+:root,
+:root[data-theme='light'] {
+  --background: #f2f5f3;
   --card: #ffffff;
   --popover: #ffffff;
-  --foreground: #12201a;
-  --muted-foreground: #53615a;
+  --foreground: #101e18;
+  --muted-foreground: #4c5b53;
   --primary: #0a6b4b;
   --primary-foreground: #ffffff;
   --accent: #d9eae2;
   --accent-foreground: #07513a;
-  --secondary: #e3e8e5;
-  --muted: #e9edeb;
-  --border: #dbe1de;
-  --input: #84918a;
+  --secondary: #e2e8e5;
+  --muted: #e8edeb;
+  --border: #d5ddd9;
+  --input: #7c8a83;
   --destructive: #b3261e;
   --warning: #fde8cf;
   --warning-foreground: #7a3c00;
-  --bar: rgb(240 243 241 / 0.92);
+  --bar: rgb(242 245 243 / 0.9);
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  --background: #090e0c;
+  --card: #131b17;
+  --popover: #19231e;
+  --foreground: #f0f6f3;
+  --muted-foreground: #a5b4ad;
+  --primary: #4fc794;
+  --primary-foreground: #00261a;
+  --accent: #15392b;
+  --accent-foreground: #96e6c3;
+  --secondary: #222e28;
+  --muted: #1b2520;
+  --border: #2a3630;
+  --input: #74847c;
+  --destructive: #ff8a80;
+  --warning: #3b2708;
+  --warning-foreground: #ffc988;
+  --bar: rgb(9 14 12 / 0.88);
+  color-scheme: dark;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0f0d;
-    --card: #151c19;
-    --popover: #1b2420;
-    --foreground: #eff5f2;
-    --muted-foreground: #9caba4;
+  :root:not([data-theme='light']) {
+    --background: #090e0c;
+    --card: #131b17;
+    --popover: #19231e;
+    --foreground: #f0f6f3;
+    --muted-foreground: #a5b4ad;
     --primary: #4fc794;
     --primary-foreground: #00261a;
-    --accent: #16382b;
-    --accent-foreground: #92e6c1;
-    --secondary: #26302b;
-    --muted: #1e2723;
-    --border: #28322d;
-    --input: #66746d;
+    --accent: #15392b;
+    --accent-foreground: #96e6c3;
+    --secondary: #222e28;
+    --muted: #1b2520;
+    --border: #2a3630;
+    --input: #74847c;
     --destructive: #ff8a80;
     --warning: #3b2708;
     --warning-foreground: #ffc988;
-    --bar: rgb(10 15 13 / 0.9);
+    --bar: rgb(9 14 12 / 0.88);
+    color-scheme: dark;
   }
 }
 
 @layer base {
   html {
-    color-scheme: light dark;
     -webkit-text-size-adjust: 100%;
   }
   * {
