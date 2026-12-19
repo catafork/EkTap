@@ -66,6 +66,9 @@ export const CSV_MAX_ROWS = 30_000;
 export const CLAIM_CODE_VALID_MS = 24 * 60 * 60_000;
 export const CLAIM_MAX_WRONG_TRIES = 5;
 
+/** How many trips and top-ups GET /api/wallet lists. */
+export const WALLET_RECENT = 20;
+
 /** Rs 10. */
 export const TOP_UP_MIN_PAISA = 1000;
 

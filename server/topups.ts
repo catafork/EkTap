@@ -8,10 +8,12 @@
  * Locks are always taken top-up first, then card.
  */
 
-import { and, asc, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { SQL } from 'drizzle-orm';
 import type {
   AdminTopUp,
+  AppTopUpRequest,
+  AppTopUpResponse,
   CashTopUpRequest,
   Checkout,
   CheckPendingResponse,
@@ -22,10 +24,15 @@ import type {
 } from '../shared/api.js';
 import { PAISA_PER_RUPEE } from '../shared/money.js';
 import { BALANCE_CAP_PAISA } from '../shared/transitions.js';
-import { requireCardId, unknownCard } from './cards.js';
-import { PAYMENT_WINDOW_MS, PENDING_CHECKED_AT_ONCE, TOP_UP_MIN_PAISA } from './config.js';
+import { cardBalance, requireCardId, unknownCard } from './cards.js';
+import {
+  PAYMENT_WINDOW_MS,
+  PENDING_CHECKED_AT_ONCE,
+  TOP_UP_MIN_PAISA,
+  WALLET_RECENT,
+} from './config.js';
 import type { Db } from './db/client.js';
-import { cards, ledgerEntries, onlineProviders, profiles, topups } from './db/schema.js';
+import { cards, onlineProviders, profiles, topups } from './db/schema.js';
 import { ApiProblem } from './errors.js';
 import { hasId } from './ids.js';
 import { badRequest, requireOneOf, requireWholeNumber } from './input.js';
@@ -101,6 +108,17 @@ function visibleTo(userId: string): SQL | undefined {
   );
 }
 
+/** The latest top-ups that reached a card, for the first screen of the wallet. */
+export async function recentTopUps(db: Db, userId: string): Promise<TopUp[]> {
+  const rows = await selectTopUps(
+    db,
+    and(visibleTo(userId), eq(topups.status, 'PAID'), isNull(topups.review)),
+  )
+    .orderBy(...newestFirst(topups.createdAt, topups.id))
+    .limit(WALLET_RECENT);
+  return rows.map(topUp);
+}
+
 export function listMyTopUps(db: Db, userId: string, query: PageQuery): Promise<Page<TopUp>> {
   return pageOfTopUps(db, visibleTo(userId), query, topUp);
 }
@@ -125,14 +143,6 @@ export async function getMyTopUp(db: Db, userId: string, id: string): Promise<To
 }
 
 // ---- The limit ----
-
-async function cardBalance(db: Db, cardId: string): Promise<number> {
-  const [row] = await db
-    .select({ total: sql<number>`coalesce(sum(${ledgerEntries.amountPaisa}), 0)`.mapWith(Number) })
-    .from(ledgerEntries)
-    .where(and(eq(ledgerEntries.account, 'CARD_FLOAT'), eq(ledgerEntries.cardId, cardId)));
-  return row.total;
-}
 
 /** Lock a card, so that two top-ups at once cannot each think the room is theirs. */
 async function lockCard(tx: Db, where: SQL | undefined): Promise<CardRow | undefined> {
@@ -321,6 +331,40 @@ async function settleTopUp(
       review: fits ? null : 'OVER_LIMIT',
     });
   });
+}
+
+/**
+ * A top-up from the passenger app, which cannot open a payment page yet. It only
+ * works with the mock provider, so never outside demo mode. The app's requestId
+ * becomes the top-up's id: sent twice, it adds the money once.
+ */
+export async function topUpFromApp(
+  db: Db,
+  providers: PaymentProviders,
+  userId: string,
+  input: Unchecked<AppTopUpRequest>,
+): Promise<AppTopUpResponse> {
+  requireProvider(providers, 'MOCK');
+  const uid = requireCardId(input.cardId);
+  const amountPaisa = requireAmount(input.amountPaisa);
+  const id = String(input.requestId).toLowerCase();
+  if (!UUID.test(id)) throw badRequest('requestId must be a new UUID for each top-up.');
+  const card = await db.transaction(async (tx) => {
+    const held = await lockCard(tx, and(eq(cards.tagSerial, uid), eq(cards.holderId, userId)));
+    if (held === undefined) throw unknownCard(uid);
+    const [seen] = await tx.select().from(topups).where(eq(topups.id, id));
+    if (seen === undefined) {
+      await requireRoom(tx, held, amountPaisa);
+      await tx
+        .insert(topups)
+        .values({ id, cardId: held.id, createdBy: userId, provider: 'MOCK', amountPaisa });
+    } else if (seen.cardId !== held.id || seen.amountPaisa !== amountPaisa) {
+      throw badRequest('This requestId was used for another top-up.');
+    }
+    return held;
+  });
+  await checkMyTopUp(db, providers, userId, id);
+  return { balancePaisa: await cardBalance(db, card.id) };
 }
 
 /** The provider of an online top-up, or null for cash, which is settled from the start. */

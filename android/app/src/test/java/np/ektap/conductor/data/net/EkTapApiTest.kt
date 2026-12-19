@@ -21,6 +21,8 @@ class EkTapApiTest {
     @Test fun baseUrlIsNormalized() {
         assertEquals("http://127.0.0.1:3000/", EkTapApi.normalizeBaseUrl(" 127.0.0.1:3000 "))
         assertEquals("https://api.ektap.np/", EkTapApi.normalizeBaseUrl("https://api.ektap.np/"))
-        assertEquals("http://127.0.0.1:3001/api/", EkTapApi.normalizeBaseUrl(""))
+        assertEquals("https://ektap-two.vercel.app/api/", EkTapApi.normalizeBaseUrl(""))
+        assertEquals("https://ektap-two.vercel.app/api/", EkTapApi.normalizeBaseUrl("ektap-two.vercel.app/api"))
+        assertEquals("http://192.168.1.20:3001/api/", EkTapApi.normalizeBaseUrl("192.168.1.20:3001/api"))
     }
 }

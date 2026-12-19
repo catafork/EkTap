@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "EkTapConductor"
-include(":app")
+include(":app", ":customer")

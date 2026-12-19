@@ -1590,6 +1590,40 @@ The log, the newest first.
 A passenger reaches only cards linked to their login. Anyone else's card or
 top-up answers 404, exactly as if it did not exist.
 
+### GET /api/wallet
+
+The whole wallet in one go: every card, the latest 20 trips and the latest 20 paid
+top-ups. For the website's first screen and for the passenger app, which reads
+`id`, `number`, `blocked`, `cardId`, `routeName`, `operatorName` and `at`.
+
+- **Role:** `PASSENGER`
+- **Output:** `WalletOverview`. `tier` is what the card is charged as now. With
+  `MOCK` in `providers` the server is in demo mode.
+- **Errors:** none of its own
+
+```json
+{
+  "topUpLimits": { "minPaisa": 1000, "maxPaisa": 200000 },
+  "providers": ["ESEWA", "MOCK"],
+  "cards": [
+    {
+      "id": "04A22B1C5D8001",
+      "number": "04A22B1C5D8001",
+      "uid": "04A22B1C5D8001",
+      "tier": "STUDENT",
+      "tierExpiry": "2027-12-31T18:15:00.000Z",
+      "status": "ACTIVE",
+      "blocked": false,
+      "balancePaisa": 15000,
+      "balanceUpdatedAt": "2026-12-19T10:00:00.000Z",
+      "pendingTopUpsPaisa": 0
+    }
+  ],
+  "trips": [],
+  "topUps": []
+}
+```
+
 ### GET /api/wallet/cards
 
 The passenger's cards.
@@ -1622,13 +1656,19 @@ taken off.
 
 ### POST /api/wallet/cards
 
-Link a card, with its id and the code an admin gave.
+Link a card to the passenger.
+
+- **New or unused card:** its id is enough. A card nobody has registered becomes a
+  regular card.
+- **Used card:** one that has held money, made a trip or had a holder also needs the
+  code an admin makes. Anyone can read a card's id, so the id alone proves nothing.
 
 - **Role:** `PASSENGER`
-- **Input:** `LinkCardRequest`
-- **Output:** 201 with a `WalletCard`
-- **Errors:** 404 `UNKNOWN_CARD_OR_CODE` for anything wrong, without saying what.
-  429 `TOO_MANY_TRIES` after 10 wrong tries in 15 minutes.
+- **Input:** `LinkCardRequest`. The passenger app sends `{ "number": "..." }`.
+- **Output:** 201 with a `WalletCard`, and its id as `id` and `number` for the app
+- **Errors:** 409 `CARD_TAKEN` when it needs a code, 400 `INVALID_CARD_ID`. With a
+  code: 404 `UNKNOWN_CARD_OR_CODE` for anything wrong, without saying what. 429
+  `TOO_MANY_TRIES` after 10 wrong tries in 15 minutes.
 
 ```json
 { "cardUid": "04:A2:2B:1C:5D:80:01", "code": "K7PM2XQD" }
@@ -1729,6 +1769,10 @@ first.
 ### POST /api/wallet/topups
 
 Start a top-up. Nothing is added yet.
+
+The passenger app sends `AppTopUpRequest` instead (`cardId`, `amountPaisa` and a new
+UUID as `requestId`) and gets `AppTopUpResponse`, the new balance. That only works in
+demo mode: otherwise it answers `PROVIDER_NOT_AVAILABLE`.
 
 1. Call this, and submit `checkout` from the browser as a form: `method` and `url`
    as given, and each of `fields` as a hidden input.

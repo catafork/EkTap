@@ -11,9 +11,10 @@ import type {
   StartTopUpResponse,
   TopUp,
   WalletCard,
+  WalletOverview,
   WalletTrip,
 } from '../shared/api.js';
-import { CLAIM_MAX_WRONG_TRIES } from './config.js';
+import { CLAIM_MAX_WRONG_TRIES, SIGN_IN_MAX_WRONG_TRIES } from './config.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE } from './db/demoData.js';
 import { cardClaims, cards, ledgerEntries, profiles, topups } from './db/schema.js';
 import { DEMO_USERS } from './db/testDb.js';
@@ -200,9 +201,108 @@ describe('linking a card', () => {
   });
 });
 
+describe('the passenger app', () => {
+  const NEW_CARD = '04AB12CD34EF80';
+
+  it('links a new card by tapping it, adds demo money, and shows the wallet', async () => {
+    const { db, wallet } = await start({ MOCK: mockProvider });
+    const linked = await wallet('POST', '/cards', { number: NEW_CARD });
+    expect(linked).toMatchObject({ status: 201, body: { id: NEW_CARD, number: NEW_CARD } });
+    const request = { cardId: NEW_CARD, amountPaisa: 20_000, requestId: randomUUID() };
+    // Sent three times, as after a lost answer: added once.
+    const answers = await Promise.all([1, 2, 3].map(() => wallet('POST', '/topups', request)));
+    expect(answers.map(({ body }) => body)).toEqual(Array(3).fill({ balancePaisa: 20_000 }));
+    const changed = await wallet('POST', '/topups', { ...request, amountPaisa: 30_000 });
+    expect(changed.body).toMatchObject({ error: 'BAD_REQUEST' });
+
+    const { body } = await wallet<WalletOverview>('GET', '/');
+    expect(body.topUpLimits).toEqual({ minPaisa: 1000, maxPaisa: 200_000 });
+    expect(body.providers).toContain('MOCK');
+    expect(body.cards.find((card) => card.id === NEW_CARD)).toMatchObject({
+      number: NEW_CARD,
+      tier: 'REGULAR',
+      blocked: false,
+      balancePaisa: 20_000,
+    });
+    expect(body.topUps).toMatchObject([{ cardId: NEW_CARD, amountPaisa: 20_000, at: expect.any(String) }]);
+    expect(await unbalancedTransactions(db)).toEqual([]);
+  });
+
+  it('gets no free money outside demo mode', async () => {
+    const { db, wallet } = await start();
+    const request = { cardId: STUDENT.tagSerial, amountPaisa: 20_000, requestId: randomUUID() };
+    expect((await wallet('POST', '/topups', request)).body).toMatchObject({ error: 'PROVIDER_NOT_AVAILABLE' });
+    expect(await db.select().from(topups)).toEqual([]);
+    expect((await wallet<WalletOverview>('GET', '/')).body.providers).toEqual(['ESEWA']);
+  });
+
+  it('shows rides with the names the app reads, and a discount that ran out as regular', async () => {
+    const { db, call, wallet } = await start();
+    const bus = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const now = Date.now();
+    await sync(call, bus.token, [
+      tapAt(new Date(now - HOUR_MS), 'ON', STUDENT.tagSerial, 0),
+      tapAt(new Date(now - HOUR_MS / 2), 'OFF', STUDENT.tagSerial, 4),
+    ]);
+    await db.update(cards).set({ tierExpiry: new Date(now - 1000) }).where(eq(cards.id, STUDENT.id));
+    const { body } = await wallet<WalletOverview>('GET', '/');
+    expect(body.cards[0].tier).toBe('REGULAR');
+    expect(body.trips).toMatchObject([
+      { cardId: STUDENT.tagSerial, status: 'CLOSED', routeName: expect.any(String), operatorName: 'Koshi Fleet' },
+    ]);
+  });
+
+  it('needs the code for a card that has been used by anyone', async () => {
+    const { db, call, wallet, other, admin } = await start();
+    const link = (as: typeof wallet, number: string) => as('POST', '/cards', { number });
+    // With money on it, held by someone, and let go of by someone.
+    expect((await link(other, REGULAR.tagSerial)).body).toMatchObject({ error: 'CARD_TAKEN' });
+    expect((await link(other, STUDENT.tagSerial)).body).toMatchObject({ error: 'CARD_TAKEN' });
+    await wallet('POST', `/cards/${STUDENT.tagSerial}/unlink`);
+    expect((await link(other, STUDENT.tagSerial)).body).toMatchObject({ error: 'CARD_TAKEN' });
+
+    const register = (uid: string) =>
+      admin('POST', '/cards', { uid, tier: 'REGULAR', openingBalancePaisa: 0 });
+    // A ride, without any money yet.
+    await register('04AB000000000001');
+    const bus = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    await sync(call, bus.token, [tapAt(new Date(), 'ON', '04AB000000000001', 0)]);
+    expect((await link(other, '04AB000000000001')).body).toMatchObject({ error: 'CARD_TAKEN' });
+    // A code was made for someone, and a lost card's balance is on its way.
+    await register('04AB000000000002');
+    await admin('POST', '/cards/04AB000000000002/claim-code');
+    expect((await link(other, '04AB000000000002')).body).toMatchObject({ error: 'CARD_TAKEN' });
+    await admin('POST', `/cards/${REGULAR.tagSerial}/replace`, { newCardUid: '04AB000000000003' });
+    expect((await link(other, '04AB000000000003')).body).toMatchObject({ error: 'CARD_TAKEN' });
+
+    // A fresh one is fine, and linking it again changes nothing.
+    await register('04AB000000000004');
+    expect((await link(other, '04ab 0000 0000 0004')).status).toBe(201);
+    expect((await link(other, '04AB000000000004')).status).toBe(201);
+    expect((await link(wallet, '04AB000000000004')).body).toMatchObject({ error: 'CARD_TAKEN' });
+    const held = await db.select().from(cards).where(eq(cards.holderId, DEMO_USERS.tempoOwner));
+    expect(held.map((card) => card.tagSerial)).toEqual(['04AB000000000004']);
+  });
+
+  it('gives a card to one of two people who tap it at the same moment', async () => {
+    const { wallet, other } = await start();
+    const answers = await Promise.all([wallet, other].map((as) => as('POST', '/cards', { number: NEW_CARD })));
+    expect(answers.map(({ status }) => status).sort()).toEqual([201, 409]);
+  });
+
+  it('cannot go through card numbers to see which are in use', async () => {
+    const { other } = await start();
+    for (let i = 0; i < SIGN_IN_MAX_WRONG_TRIES; i += 1) {
+      expect((await other('POST', '/cards', { number: REGULAR.tagSerial })).status).toBe(409);
+    }
+    expect((await other('POST', '/cards', { number: REGULAR.tagSerial })).body).toMatchObject({ error: 'TOO_MANY_TRIES' });
+  });
+});
+
 describe('one passenger and another passenger’s card', () => {
   /** Every wallet route, aimed at the first passenger's card and top-up. null: a list. */
   const ATTEMPTS: Record<string, null | [path: string, body?: object, error?: string]> = {
+    'GET /': null,
     'GET /cards': null,
     'GET /trips': null,
     'GET /topups': null,
@@ -236,7 +336,8 @@ describe('one passenger and another passenger’s card', () => {
     for (const [route, attempt] of Object.entries(ATTEMPTS)) {
       const [method, listPath] = route.split(' ');
       if (attempt === null) {
-        expect((await other<Page<object>>(method, listPath)).body.items, route).toEqual([]);
+        const { body } = await other<Partial<Page<object> & WalletOverview>>(method, listPath);
+        expect(body.items ?? [body.cards, body.trips, body.topUps].flat(), route).toEqual([]);
         continue;
       }
       const [path, body, error = 'UNKNOWN_CARD'] = attempt;

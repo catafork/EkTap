@@ -11,28 +11,47 @@ import type { SQL } from 'drizzle-orm';
 import { Router } from 'express';
 import type { Request, Response } from 'express';
 import type {
+  AppTopUpResponse,
   ClaimCodeResponse,
   LinkCardRequest,
+  OnlineProvider,
   Page,
   StartTopUpResponse,
   TopUp,
   Verification,
   WalletCard,
+  WalletOverview,
   WalletTrip,
 } from '../shared/api.js';
 import { isCardId, normaliseCardId } from '../shared/cardId.js';
+import { effectiveTier } from '../shared/cardRecord.js';
+import { BALANCE_CAP_PAISA } from '../shared/transitions.js';
 import { requireCardId, selectCards, unknownCard } from './cards.js';
-import { CLAIM_CODE_VALID_MS, CLAIM_MAX_WRONG_TRIES } from './config.js';
+import {
+  CLAIM_CODE_VALID_MS,
+  CLAIM_MAX_WRONG_TRIES,
+  DEFAULT_TIER_VALID_MS,
+  TOP_UP_MIN_PAISA,
+  WALLET_RECENT,
+} from './config.js';
 import type { Services } from './dailyJob.js';
 import type { Db } from './db/client.js';
-import { cardClaims, cards, trips } from './db/schema.js';
+import { cardClaims, cardReplacements, cards, ledgerEntries, trips } from './db/schema.js';
 import { ApiProblem } from './errors.js';
-import { newCode } from './ids.js';
+import { epochSeconds } from './fareTables.js';
+import { newCode, newId } from './ids.js';
 import type { Unchecked } from './input.js';
 import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
 import { selectTrips, tripRecord } from './reports.js';
 import { giveBackTry, takeTry } from './signInTries.js';
-import { checkMyTopUp, getMyTopUp, listMyTopUps, startTopUp } from './topups.js';
+import {
+  checkMyTopUp,
+  getMyTopUp,
+  listMyTopUps,
+  recentTopUps,
+  startTopUp,
+  topUpFromApp,
+} from './topups.js';
 import { applyForTier, listMyVerifications } from './verifications.js';
 
 // ---- Linking ----
@@ -63,11 +82,11 @@ export async function createClaimCode(db: Db, cardId: string): Promise<ClaimCode
 }
 
 /**
- * Link a card to a person. Each person gets a number of wrong tries, and so does
+ * Link a card with the code an admin gave out. Each person gets a number of wrong tries, and so does
  * each code, as anyone can make more logins. Whatever is wrong, the answer is the
  * same, so that it says nothing about which cards exist.
  */
-async function linkCard(db: Db, userId: string, input: Unchecked<LinkCardRequest>): Promise<string> {
+async function linkWithCode(db: Db, userId: string, input: Unchecked<LinkCardRequest>): Promise<string> {
   const uid = typeof input.cardUid === 'string' ? normaliseCardId(input.cardUid) : '';
   const code = typeof input.code === 'string' ? input.code.trim().toUpperCase() : '';
   const tryKey = `claim:${userId}`;
@@ -114,6 +133,54 @@ async function linkCard(db: Db, userId: string, input: Unchecked<LinkCardRequest
 }
 
 /** Let go of a card. The next holder must not see this one's trips, so note when it happened. */
+/**
+ * Link a card without a code, by tapping it on the passenger's own phone. A card
+ * nobody has registered becomes a regular one. This is only for cards with nothing
+ * to protect: anyone can read or type a card's id, so one that has held money,
+ * made a trip or had a holder needs the code.
+ */
+async function linkUnusedCard(db: Db, userId: string, uid: string): Promise<void> {
+  const tryKey = `claim:${userId}`;
+  if (!(await takeTry(db, tryKey))) {
+    throw new ApiProblem('TOO_MANY_TRIES', 'Too many tries. Wait 15 minutes and try again.');
+  }
+  await db.transaction(async (tx) => {
+    const created = await tx
+      .insert(cards)
+      .values({
+        id: newId(),
+        tagSerial: uid,
+        tier: 'REGULAR',
+        tierExpiry: new Date(Date.now() + DEFAULT_TIER_VALID_MS),
+        holderId: userId,
+      })
+      .onConflictDoNothing({ target: cards.tagSerial })
+      .returning({ id: cards.id });
+    if (created.length > 0) return;
+
+    const [card] = await tx
+      .select()
+      .from(cards)
+      .where(eq(cards.tagSerial, uid))
+      .for('no key update');
+    if (card.holderId === userId) return;
+    const isUnused =
+      card.holderId === null &&
+      card.unlinkedAt === null &&
+      card.status === 'ACTIVE' &&
+      (await tx.$count(ledgerEntries, eq(ledgerEntries.cardId, card.id))) === 0 &&
+      (await tx.$count(trips, eq(trips.cardId, card.id))) === 0 &&
+      // It waits for a lost card's balance, or an admin has made a code for someone.
+      (await tx.$count(cardReplacements, eq(cardReplacements.newCardId, card.id))) === 0 &&
+      (await tx.$count(cardClaims, eq(cardClaims.cardId, card.id))) === 0;
+    if (!isUnused) {
+      throw new ApiProblem('CARD_TAKEN', 'This card is in use already. Ask EkTap for its linking code.');
+    }
+    await tx.update(cards).set({ holderId: userId }).where(eq(cards.id, card.id));
+  });
+  await giveBackTry(db, tryKey);
+}
+
 export async function unlinkCard(db: Db, where: SQL | undefined): Promise<boolean> {
   const unlinked = await db
     .update(cards)
@@ -157,6 +224,23 @@ function walletCard({ card, balancePaisa, changedAt, pending }: WalletRow): Wall
   };
 }
 
+function walletTrip(row: Awaited<ReturnType<typeof selectTrips>>[number]): WalletTrip {
+  const trip = tripRecord(row);
+  return {
+    id: trip.id,
+    cardUid: row.cardUid,
+    status: trip.status,
+    startedAt: trip.startedAt,
+    endedAt: trip.endedAt,
+    route: trip.route,
+    plate: trip.vehicle.plate,
+    distanceMetres: trip.distanceMetres,
+    fullFarePaisa: trip.fullFarePaisa,
+    discountPaisa: trip.discountPaisa,
+    farePaisa: trip.farePaisa,
+  };
+}
+
 export function walletRouter(db: Db, { payments, photos }: Services): Router {
   const router = Router();
   const me = (res: Response): string => res.locals.user.id;
@@ -169,6 +253,36 @@ export function walletRouter(db: Db, { payments, photos }: Services): Router {
     return walletCard(row);
   }
 
+  router.get('/', async (_req, res: Response<WalletOverview>) => {
+    const userId = me(res);
+    const held = await selectWalletCards(db, holds(userId)).orderBy(idOrder(cards.tagSerial));
+    const rides = await selectMyTrips(userId, undefined, WALLET_RECENT);
+    const paid = await recentTopUps(db, userId);
+    const now = epochSeconds(new Date());
+    res.json({
+      topUpLimits: { minPaisa: TOP_UP_MIN_PAISA, maxPaisa: BALANCE_CAP_PAISA },
+      providers: Object.keys(payments) as OnlineProvider[],
+      cards: held.map((row) => ({
+        ...walletCard(row),
+        tier: effectiveTier(row.card.tier, epochSeconds(row.card.tierExpiry), now),
+        id: row.card.tagSerial,
+        number: row.card.tagSerial,
+        blocked: row.card.status === 'BLOCKED',
+      })),
+      trips: rides.map((row) => ({
+        ...walletTrip(row),
+        cardId: row.cardUid,
+        routeName: row.routeName,
+        operatorName: row.operatorName,
+      })),
+      topUps: paid.map((topUp) => ({
+        ...topUp,
+        cardId: topUp.cardUid,
+        at: topUp.paidAt ?? topUp.createdAt,
+      })),
+    });
+  });
+
   // ---- Cards ----
 
   router.get('/cards', async (req, res: Response<Page<WalletCard>>) => {
@@ -179,9 +293,18 @@ export function walletRouter(db: Db, { payments, photos }: Services): Router {
     res.json(toPage(rows, limit, ({ card }) => [card.tagSerial], walletCard));
   });
 
-  router.post('/cards', async (req, res: Response<WalletCard>) => {
-    const uid = await linkCard(db, me(res), req.body ?? {});
-    res.status(201).json(await getMyCard(res, uid));
+  // `id` and `number` are for the passenger app, which sends and expects those names.
+  router.post('/cards', async (req, res: Response<WalletCard & { id: string; number: string }>) => {
+    const input = (req.body ?? {}) as Unchecked<LinkCardRequest>;
+    const cardUid = input.cardUid ?? input.number;
+    let uid: string;
+    if ((input.code ?? '') === '') {
+      uid = requireCardId(cardUid);
+      await linkUnusedCard(db, me(res), uid);
+    } else {
+      uid = await linkWithCode(db, me(res), { cardUid, code: input.code });
+    }
+    res.status(201).json({ ...(await getMyCard(res, uid)), id: uid, number: uid });
   });
 
   router.post('/cards/:uid/unlink', async (req, res: Response<{ uid: string }>) => {
@@ -202,10 +325,7 @@ export function walletRouter(db: Db, { payments, photos }: Services): Router {
 
   // ---- Trips ----
 
-  router.get('/trips', async (req, res: Response<Page<WalletTrip>>) => {
-    const { limit, after } = readPage(req.query);
-    const uid = req.query.cardUid === undefined ? null : requireCardId(req.query.cardUid);
-    if (uid !== null) await getMyCard(res, uid);
+  function selectMyTrips(userId: string, where: SQL | undefined, limit: number) {
     const order = newestFirst(trips.startedAt, trips.id);
     const ids = db
       .select({ id: trips.id })
@@ -213,38 +333,28 @@ export function walletRouter(db: Db, { payments, photos }: Services): Router {
       .innerJoin(cards, eq(cards.id, trips.cardId))
       .where(
         and(
-          holds(me(res)),
-          uid === null ? undefined : eq(cards.tagSerial, uid),
+          holds(userId),
           // Not the rides of whoever held the card before.
           sql`${trips.startedAt} > coalesce(${cards.unlinkedAt}, '-infinity')`,
-          afterNewest(trips.startedAt, trips.id, after),
+          where,
         ),
       )
       .orderBy(...order)
-      .limit(limit + 1);
-    const rows = await selectTrips(db, ids).orderBy(...order);
+      .limit(limit);
+    return selectTrips(db, ids).orderBy(...order);
+  }
+
+  router.get('/trips', async (req, res: Response<Page<WalletTrip>>) => {
+    const { limit, after } = readPage(req.query);
+    const uid = req.query.cardUid === undefined ? null : requireCardId(req.query.cardUid);
+    if (uid !== null) await getMyCard(res, uid);
+    const where = and(
+      uid === null ? undefined : eq(cards.tagSerial, uid),
+      afterNewest(trips.startedAt, trips.id, after),
+    );
+    const rows = await selectMyTrips(me(res), where, limit + 1);
     res.json(
-      toPage(
-        rows,
-        limit,
-        ({ trip }) => [trip.startedAt.toISOString(), trip.id],
-        (row) => {
-          const trip = tripRecord(row);
-          return {
-            id: trip.id,
-            cardUid: row.cardUid,
-            status: trip.status,
-            startedAt: trip.startedAt,
-            endedAt: trip.endedAt,
-            route: trip.route,
-            plate: trip.vehicle.plate,
-            distanceMetres: trip.distanceMetres,
-            fullFarePaisa: trip.fullFarePaisa,
-            discountPaisa: trip.discountPaisa,
-            farePaisa: trip.farePaisa,
-          };
-        },
-      ),
+      toPage(rows, limit, ({ trip }) => [trip.startedAt.toISOString(), trip.id], walletTrip),
     );
   });
 
@@ -254,7 +364,11 @@ export function walletRouter(db: Db, { payments, photos }: Services): Router {
     res.json(await listMyTopUps(db, me(res), req.query));
   });
 
-  router.post('/topups', async (req: Request, res: Response<StartTopUpResponse>) => {
+  router.post('/topups', async (req: Request, res: Response<StartTopUpResponse | AppTopUpResponse>) => {
+    if (req.body?.cardId !== undefined) {
+      res.json(await topUpFromApp(db, payments, me(res), req.body));
+      return;
+    }
     const origin = `${req.protocol}://${req.host}`;
     res.status(201).json(await startTopUp(db, payments, me(res), req.body ?? {}, origin));
   });

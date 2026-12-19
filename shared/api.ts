@@ -51,6 +51,7 @@ export type ErrorCode =
   | 'CARD_HAS_HOLDER'
   | 'CARD_BLOCKED'
   | 'UNKNOWN_CARD_OR_CODE'
+  | 'CARD_TAKEN'
   // Top-ups
   | 'UNKNOWN_TOP_UP'
   | 'TOP_UP_NOT_HELD'
@@ -677,8 +678,13 @@ export type WalletCard = {
   pendingTopUpsPaisa: number;
 };
 
-/** POST /api/wallet/cards */
-export type LinkCardRequest = { cardUid: string; code: string };
+/** POST /api/wallet/cards. The app sends the card's id as `number`. */
+export type LinkCardRequest = {
+  cardUid?: string;
+  number?: string;
+  /** The code from an admin. Only a card that has never been used can do without. */
+  code?: string;
+};
 
 /** GET /api/wallet/trips?cardUid=, in pages */
 export type WalletTrip = {
@@ -694,6 +700,23 @@ export type WalletTrip = {
   fullFarePaisa: number | null;
   discountPaisa: number | null;
   farePaisa: number | null;
+};
+
+/**
+ * GET /api/wallet: the whole wallet in one go. The passenger app reads this too,
+ * so `id`, `number`, `blocked`, `cardId`, `routeName`, `operatorName` and `at`
+ * have to stay, although they repeat other fields.
+ */
+export type WalletOverview = {
+  topUpLimits: { minPaisa: number; maxPaisa: number };
+  /** The ways to pay that are switched on. MOCK means the server is in demo mode. */
+  providers: OnlineProvider[];
+  /** `tier` is what the card is charged as now: REGULAR once a discount has run out. */
+  cards: (WalletCard & { id: string; number: string; blocked: boolean })[];
+  /** The latest 20. */
+  trips: (WalletTrip & { cardId: string; routeName: string; operatorName: string })[];
+  /** The latest 20 that were paid. */
+  topUps: (TopUp & { cardId: string; at: string })[];
 };
 
 /** MOCK works only on a server started with DEMO_MODE=true. */
@@ -724,6 +747,10 @@ export type StartTopUpRequest = { cardUid: string; amountPaisa: number; provider
 export type Checkout = { url: string; method: 'GET' | 'POST'; fields: Record<string, string> };
 
 export type StartTopUpResponse = { topUp: TopUp; checkout: Checkout };
+
+/** POST /api/wallet/topups as the passenger app sends it. Only in demo mode: no money is paid. */
+export type AppTopUpRequest = { cardId: string; amountPaisa: number; requestId: string };
+export type AppTopUpResponse = { balancePaisa: number };
 
 // ---- Owner ----
 

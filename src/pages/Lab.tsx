@@ -43,8 +43,8 @@ function firstTextRecord(message: NDEFMessage): string | null {
 
 const RESULT_STYLE: Record<LogEntry['status'], string> = {
   info: '',
-  pass: 'rounded-md bg-success-container px-2 py-0.5 font-medium text-success',
-  fail: 'rounded-md bg-error-container px-2 py-0.5 font-medium text-error',
+  pass: 'rounded-md bg-success/15 px-2 py-0.5 font-medium text-success',
+  fail: 'rounded-md bg-destructive/10 px-2 py-0.5 font-medium text-destructive',
 };
 
 function describeError(error: unknown): string {
@@ -243,7 +243,7 @@ export function Lab() {
     return (
       <article className="space-y-6">
         <h1 className={pageTitle}>NFC lab</h1>
-        <div className={`${panel} space-y-3 bg-warning-container`}>
+        <div className={`${panel} space-y-3 bg-warning text-warning-foreground`}>
           <h2 className="text-xl font-medium">Web NFC is not available</h2>
           <p className="max-w-3xl">
             This browser does not expose <code className="font-mono">NDEFReader</code>, so the lab
@@ -262,11 +262,11 @@ export function Lab() {
     <article className="space-y-6">
       <div className="space-y-3">
         <h1 className={pageTitle}>NFC lab</h1>
-        <p className="max-w-3xl text-on-surface-variant">
+        <p className="max-w-3xl text-muted-foreground">
           Reads a tag, writes a {LAB_PAYLOAD_BYTES}-byte JSON text record to that same tag, then
           reads it back and compares it byte for byte.
         </p>
-        <p className="max-w-3xl text-sm text-on-surface-variant">
+        <p className="max-w-3xl text-sm text-muted-foreground">
           {LAB_PAYLOAD_BYTES} bytes needs NTAG215 (504 B) or larger. An NTAG213 holds 144 B and the
           write will fail on it.
         </p>
@@ -275,11 +275,11 @@ export function Lab() {
       <div className={`${card} flex flex-wrap items-center justify-between gap-4`}>
         <div className="flex items-center gap-3">
           <span
-            className={`size-3 rounded-full ${active ? 'animate-pulse bg-primary' : 'bg-outline'}`}
+            className={`size-3 rounded-full ${active ? 'animate-pulse bg-primary' : 'bg-border'}`}
             aria-hidden="true"
           />
           <div>
-            <h2 className="text-sm font-medium text-on-surface-variant">Status</h2>
+            <h2 className="text-sm font-medium text-muted-foreground">Status</h2>
             <p aria-live="polite" className="text-lg">
               {PHASE_TEXT[phase]}
             </p>
@@ -309,11 +309,11 @@ export function Lab() {
         <section className={card}>
           <h2 className="text-lg font-medium">Round trips</h2>
           <ul className="mt-4 grid grid-cols-2 gap-3">
-            <li className="rounded-2xl bg-success-container p-4 text-success">
+            <li className="rounded-2xl bg-success/15 p-4 text-success">
               <span className="block text-sm font-medium">Passed: </span>
               <span className="text-4xl font-medium">{passed}</span>
             </li>
-            <li className="rounded-2xl bg-error-container p-4 text-error">
+            <li className="rounded-2xl bg-destructive/10 p-4 text-destructive">
               <span className="block text-sm font-medium">Failed: </span>
               <span className="text-4xl font-medium">{failed}</span>
             </li>
@@ -323,7 +323,7 @@ export function Lab() {
         <section className={card}>
           <h2 className="text-lg font-medium">Last tag</h2>
           {tag === null ? (
-            <p className="mt-4 text-on-surface-variant">No tag read yet.</p>
+            <p className="mt-4 text-muted-foreground">No tag read yet.</p>
           ) : (
             <ul className="mt-4 space-y-2">
               <li>
@@ -343,12 +343,12 @@ export function Lab() {
       <section className={card}>
         <h2 className="text-lg font-medium">Steps</h2>
         {entries.length === 0 ? (
-          <p className="mt-4 text-on-surface-variant">Nothing logged yet.</p>
+          <p className="mt-4 text-muted-foreground">Nothing logged yet.</p>
         ) : (
           <div className="mt-4 overflow-x-auto">
             <table className="w-full text-left text-sm">
               <thead>
-                <tr className="border-b border-outline-variant text-on-surface-variant">
+                <tr className="border-b border-border text-muted-foreground">
                   <th scope="col" className="py-2 pr-4 font-medium">
                     Step
                   </th>
@@ -365,7 +365,7 @@ export function Lab() {
               </thead>
               <tbody>
                 {entries.map((entry) => (
-                  <tr key={entry.key} className="border-b border-outline-variant/50 align-top">
+                  <tr key={entry.key} className="border-b border-border/50 align-top">
                     <td className="py-2.5 pr-4 font-medium whitespace-nowrap">{entry.label}</td>
                     <td className="py-2.5 pr-4 whitespace-nowrap tabular-nums">
                       {entry.ms === null ? '' : `${Math.round(entry.ms)} ms`}
@@ -377,7 +377,7 @@ export function Lab() {
                         <span className={RESULT_STYLE[entry.status]}>{entry.status}</span>
                       )}
                     </td>
-                    <td className="py-2.5 text-on-surface-variant">{entry.detail}</td>
+                    <td className="py-2.5 text-muted-foreground">{entry.detail}</td>
                   </tr>
                 ))}
               </tbody>
