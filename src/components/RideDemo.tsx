@@ -15,6 +15,32 @@ import { cn } from '@/lib/utils';
 
 const FARES = KATHMANDU_VALLEY_DIESEL_PETROL;
 
+/** How much the demo's fares are above the real ones, so a short drag still moves the price. */
+const DEMO_MARKUP_PERCENT = 8;
+
+/** Where a distance falls among the fare bands: the band's end, and how far through it. */
+function bandOf(metres: number) {
+  const band = FARES.slabs.findIndex((slab) => metres <= slab.upToKm * 1000);
+  if (band === -1) return { endMetres: null, through: 1 };
+  const start = band === 0 ? 0 : FARES.slabs[band - 1].upToKm * 1000;
+  const endMetres = FARES.slabs[band].upToKm * 1000;
+  return { endMetres, through: (metres - start) / (endMetres - start) };
+}
+
+/**
+ * The demo's fare, never charged anywhere: the real fare, rising smoothly through
+ * each band towards the next band's fare, plus DEMO_MARKUP_PERCENT, to a whole rupee.
+ * It shows the price moving with every few hundred metres; a real bus charges the
+ * fare table as it is.
+ */
+function demoFarePaisa(tier: Tier, metres: number): number {
+  const now = passengerFarePaisa(FARES, tier, metres);
+  const { endMetres, through } = bandOf(metres);
+  const next = endMetres === null ? now : passengerFarePaisa(FARES, tier, endMetres + 1);
+  const rising = now + (next - now) * through;
+  return Math.round((rising * (100 + DEMO_MARKUP_PERCENT)) / 100 / 100) * 100;
+}
+
 /** The demo cards, as the server's demo data tops them up. */
 const CARDS: readonly { uid: string; tier: Tier; balancePaisa: number }[] = [
   { uid: '0001', tier: 'REGULAR', balancePaisa: 20_000 },
@@ -90,7 +116,7 @@ export function RideDemo({
   const placeOf = (point: Point) => stopName(nearest(point).stop);
   const here = nearest(bus.point);
   const fareFor = (rider: Rider) =>
-    rider.on === null ? 0 : passengerFarePaisa(FARES, rider.tier, bus.odometer - rider.on.odometer);
+    rider.on === null ? 0 : demoFarePaisa(rider.tier, bus.odometer - rider.on.odometer);
 
   /** Drive the bus to a point, the odometer counting the straight line there. */
   function driveTo(point: Point) {
@@ -181,7 +207,7 @@ export function RideDemo({
     const rider = riders.find((one) => one.uid === uid) as Rider;
     if (rider.on === null) {
       // As on a bus: a card must hold the smallest fare to get on.
-      if (rider.balancePaisa < passengerFarePaisa(FARES, rider.tier, 0)) {
+      if (rider.balancePaisa < demoFarePaisa(rider.tier, 0)) {
         setRefused(uid);
         return;
       }
@@ -298,18 +324,12 @@ export function RideDemo({
                       {riding ? t('Tap off', 'ट्याप अफ') : t('Tap on', 'ट्याप अन')}
                     </Button>
                   </div>
-                  {riding && (
-                    <p className="mt-2 flex items-baseline justify-between gap-3 text-sm">
-                      <span className="text-muted-foreground">
-                        {rider.on !== null &&
-                          t(`From ${placeOf(rider.on.point)}`, `${placeOf(rider.on.point)} बाट`)}
-                        {' · '}
-                        {rider.on !== null && distance(bus.odometer - rider.on.odometer)}
-                      </span>
-                      <span key={fareFor(rider)} className="animate-fade font-display text-xl font-semibold tabular-nums">
-                        {money(fareFor(rider))}
-                      </span>
-                    </p>
+                  {rider.on !== null && (
+                    <RidingFare
+                      from={placeOf(rider.on.point)}
+                      metres={bus.odometer - rider.on.odometer}
+                      tier={rider.tier}
+                    />
                   )}
                   {refused === rider.uid && (
                     <p role="alert" className="mt-2 text-sm text-destructive">
@@ -350,13 +370,53 @@ export function RideDemo({
             </dl>
             <p className="text-xs text-muted-foreground">
               {t(
-                'A demo with the real fare table. No real card is charged.',
-                'वास्तविक भाडादरसहितको नमुना। कुनै वास्तविक कार्डबाट रकम काटिँदैन।',
+                `Demo fares: the 2026 valley fares plus ${DEMO_MARKUP_PERCENT}%, rising as the bus moves. No real card is charged here.`,
+                `नमुना भाडा: २०२६ को उपत्यका भाडामा ${DEMO_MARKUP_PERCENT}% थप, बस चल्दै जाँदा बढ्छ। यहाँ कुनै वास्तविक कार्डबाट रकम काटिँदैन।`,
               )}
             </p>
           </div>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** What a rider owes now, and what it rises to by the end of this fare band. */
+function RidingFare({ from, metres, tier }: { from: string; metres: number; tier: Tier }) {
+  const { t, money, distance } = useLocale();
+  const fare = demoFarePaisa(tier, metres);
+  const { endMetres, through } = bandOf(metres);
+  return (
+    <div className="mt-2 space-y-1.5 text-sm">
+      <p className="flex items-baseline justify-between gap-3">
+        <span className="text-muted-foreground">
+          {t(`From ${from}`, `${from} बाट`)} · {distance(metres)}
+        </span>
+        <span key={fare} className="animate-fade font-display text-xl font-semibold tabular-nums">
+          {money(fare)}
+        </span>
+      </p>
+      <div
+        role="progressbar"
+        aria-label={t('Distance through this fare band', 'यो भाडा खण्डमा पार गरेको दूरी')}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(through * 100)}
+        className="h-1.5 overflow-hidden rounded-full bg-muted"
+      >
+        <div
+          className="h-full rounded-full bg-primary transition-[width] duration-200"
+          style={{ width: `${Math.min(100, through * 100)}%` }}
+        />
+      </div>
+      <p className="text-xs text-muted-foreground tabular-nums">
+        {endMetres === null
+          ? t('The top fare: it goes no higher.', 'सबैभन्दा माथिको भाडा: यो भन्दा बढ्दैन।')
+          : t(
+              `Rises to ${money(demoFarePaisa(tier, endMetres))} by ${distance(endMetres)}`,
+              `${distance(endMetres)} सम्ममा ${money(demoFarePaisa(tier, endMetres))} पुग्छ`,
+            )}
+      </p>
     </div>
   );
 }
