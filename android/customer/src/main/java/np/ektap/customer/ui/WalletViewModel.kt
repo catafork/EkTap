@@ -76,6 +76,10 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     private val _tapBusy = MutableStateFlow(false)
     val tapBusy: StateFlow<Boolean> = _tapBusy.asStateFlow()
 
+    /** A card that was used before, so it links only with a code from EkTap; null when none. */
+    private val _needsCode = MutableStateFlow<String?>(null)
+    val needsCode: StateFlow<String?> = _needsCode.asStateFlow()
+
     /** One-off messages for the snackbar. */
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val messages: SharedFlow<String> = _messages
@@ -163,13 +167,19 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     fun submitLinkCard(number: String, onDone: () -> Unit) = viewModelScope.launch {
         _linkCard.value = FormUi(busy = true)
         try {
-            val linked = repo.linkCard(number)
+            repo.linkCard(number)
             _linkCard.value = FormUi()
             refresh().join()
-            _messages.emit(linkedMessage(linked.replacedOldCard))
+            _messages.emit(LINKED)
             onDone()
         } catch (e: Exception) {
-            _linkCard.value = FormUi(error = message(e))
+            if (isCardTaken(e)) {
+                _linkCard.value = FormUi()
+                _needsCode.value = number
+                onDone()
+            } else {
+                _linkCard.value = FormUi(error = message(e))
+            }
         }
     }
 
@@ -188,18 +198,28 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val linked = repo.linkCard(number)
             refresh().join()
-            _messages.emit(linkedMessage(linked.replacedOldCard))
+            _messages.emit(LINKED)
             _topUpCard.value = linked.id
         } catch (e: Exception) {
-            _messages.emit(message(e))
+            if (isCardTaken(e)) _needsCode.value = number else _messages.emit(message(e))
         } finally {
             _tapBusy.value = false
         }
     }
 
-    /** One card per account: a new card takes the old one's place. */
-    private fun linkedMessage(replacedOldCard: Boolean) =
-        if (replacedOldCard) "New card linked. Your old card is off this account." else "Card linked to your account"
+    /** The server says the card was used before: it links only with a code from EkTap. */
+    private fun isCardTaken(e: Exception) = e is HttpException && repo.errorCode(e) == "CARD_TAKEN"
+
+    fun closeNeedsCode() {
+        _needsCode.value = null
+    }
+
+    /** Back from the website's /wallet/link page, where the card was linked with its code. */
+    fun linkedOnWebsite() = viewModelScope.launch {
+        _needsCode.value = null
+        refresh().join()
+        _messages.emit(LINKED)
+    }
 
     fun openTopUp(cardId: String) {
         _topUpCard.value = cardId
@@ -248,7 +268,7 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
                 _topUpCard.value = null
                 refresh().join()
             }
-            val balance = _ui.value.wallet?.cards?.firstOrNull()?.balancePaisa
+            val balance = _ui.value.wallet?.cards?.firstOrNull { it.id == result.cardUid }?.balancePaisa
             _payment.value = PaymentResult(result.provider, result.amountPaisa, result.status, result.held, balance)
         }
     }
@@ -288,8 +308,9 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         }
         is HttpException -> when (repo.errorCode(e)) {
             "WRONG_ROLE" -> "This app is for passengers. Bus owners and admins use the website."
-            "BAD_CARD_NUMBER" -> "That doesn't look like a card number."
-            "CARD_TAKEN" -> "This card is linked to another account."
+            "INVALID_CARD_ID" -> "That doesn't look like a card number."
+            "CARD_TAKEN" -> "This card was used before. Link it with the code EkTap gives you."
+            "TOO_MANY_TRIES" -> "Too many tries. Wait 15 minutes and try again."
             "CARD_BLOCKED" -> "This card is blocked. Ask EkTap for help."
             "BAD_REQUEST", "INVALID_AMOUNT" -> "Choose a whole amount in rupees."
             "BALANCE_CAP_EXCEEDED" -> "That would put more on your card than it can hold."
@@ -305,3 +326,5 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
 /** About 20 seconds for the provider to confirm. */
 private const val CHECKS = 10
 private const val CHECK_EVERY_MS = 2_000L
+
+private const val LINKED = "Card linked to your account"

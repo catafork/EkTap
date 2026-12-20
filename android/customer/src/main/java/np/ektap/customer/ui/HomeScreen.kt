@@ -1,8 +1,10 @@
 package np.ektap.customer.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.provider.Settings
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -34,6 +36,8 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -41,7 +45,8 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddCard
 import androidx.compose.material.icons.rounded.DirectionsBus
-import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -86,6 +91,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import np.ektap.customer.Config
 import np.ektap.customer.R
 import np.ektap.customer.cardNumber
 import np.ektap.customer.data.Card
@@ -148,7 +154,7 @@ private fun WalletScreen(vm: WalletViewModel, snackbar: SnackbarHostState) {
     var linking by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
-        topBar = { TopBar(ui.email.orEmpty(), hasCard = ui.wallet?.cards?.isNotEmpty() == true, onChangeCard = { linking = true }, onSignOut = { vm.signOut() }) },
+        topBar = { TopBar(ui.email.orEmpty(), hasCard = ui.wallet?.cards?.isNotEmpty() == true, onAddCard = { linking = true }, onSignOut = { vm.signOut() }) },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         PullToRefreshBox(
@@ -166,10 +172,12 @@ private fun WalletScreen(vm: WalletViewModel, snackbar: SnackbarHostState) {
     }
 
     if (linking) LinkCardSheet(vm) { linking = false }
+    val needsCode by vm.needsCode.collectAsStateWithLifecycle()
+    needsCode?.let { number -> NeedsCodeDialog(number, onClose = { vm.closeNeedsCode() }) }
 }
 
 @Composable
-private fun TopBar(email: String, hasCard: Boolean, onChangeCard: () -> Unit, onSignOut: () -> Unit) {
+private fun TopBar(email: String, hasCard: Boolean, onAddCard: () -> Unit, onSignOut: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Row(
         Modifier.fillMaxWidth().statusBarsPadding().padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
@@ -199,9 +207,9 @@ private fun TopBar(email: String, hasCard: Boolean, onChangeCard: () -> Unit, on
                 HorizontalDivider()
                 if (hasCard) {
                     DropdownMenuItem(
-                        text = { Text("Change card") },
-                        leadingIcon = { Icon(Icons.Rounded.SwapHoriz, contentDescription = null) },
-                        onClick = { menu = false; onChangeCard() },
+                        text = { Text("Add a card") },
+                        leadingIcon = { Icon(Icons.Rounded.AddCard, contentDescription = null) },
+                        onClick = { menu = false; onAddCard() },
                     )
                 }
                 DropdownMenuItem(
@@ -223,8 +231,9 @@ private fun WalletContent(wallet: Wallet, vm: WalletViewModel, onLink: () -> Uni
         nfc = CardReader.state(context)
         onPauseOrDispose { }
     }
-    // One card per account: linking another replaces it.
-    val card = wallet.cards.firstOrNull()
+    // A passenger may hold several cards: swipe between them. Money and activity follow the one shown.
+    val pager = rememberPagerState { wallet.cards.size }
+    val card = wallet.cards.getOrNull(pager.currentPage)
 
     LazyColumn(contentPadding = PaddingValues(bottom = 32.dp), modifier = Modifier.fillMaxSize()) {
         if (card == null) {
@@ -232,7 +241,15 @@ private fun WalletContent(wallet: Wallet, vm: WalletViewModel, onLink: () -> Uni
             return@LazyColumn
         }
 
-        item { CardFace(card, Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) }
+        item {
+            HorizontalPager(
+                state = pager,
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                pageSpacing = 12.dp,
+                modifier = Modifier.padding(vertical = 8.dp),
+            ) { page -> CardFace(wallet.cards[page]) }
+            if (wallet.cards.size > 1) PagerDots(wallet.cards.size, pager.currentPage)
+        }
         item {
             Button(
                 onClick = { vm.openTopUp(card.id) },
@@ -305,6 +322,20 @@ private fun CardFace(card: Card, modifier: Modifier = Modifier) {
                 )
                 Image(painterResource(R.drawable.ic_launcher_foreground), contentDescription = null, Modifier.size(40.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun PagerDots(count: Int, current: Int) {
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.Center) {
+        repeat(count) { index ->
+            val color by animateColorAsState(
+                if (index == current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                tween(250),
+                label = "dot",
+            )
+            Box(Modifier.padding(3.dp).size(8.dp).clip(CircleShape).background(color))
         }
     }
 }
@@ -463,6 +494,34 @@ private fun TapRings(active: Boolean, busy: Boolean) {
     }
 }
 
+/**
+ * The card was used before, so it links only with the code EkTap gives for it. The code is
+ * typed on the website, which sends the passenger back here (Config.CARD_LINKED_RETURN).
+ */
+@Composable
+private fun NeedsCodeDialog(number: String, onClose: () -> Unit) {
+    val context = LocalContext.current
+    AlertDialog(
+        onDismissRequest = onClose,
+        icon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+        title = { Text("This card needs a code") },
+        text = {
+            Text(
+                "${cardNumber(number)} has been used before. To link it, you need the linking code EkTap gives you. " +
+                    "Type it on the EkTap website, then come back here.",
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                onClose()
+                val page = Config.SITE_URL + "wallet/link?card=" + Uri.encode(number) + "&from=app"
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page)))
+            }) { Text("Enter code on website") }
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Cancel") } },
+    )
+}
+
 @Composable
 private fun Message(text: String, action: String, onAction: () -> Unit) {
     Column(
@@ -493,7 +552,7 @@ private fun LinkCardSheet(vm: WalletViewModel, onClose: () -> Unit) {
             Text("Link a card", style = MaterialTheme.typography.headlineSmall)
             Spacer(Modifier.height(8.dp))
             Text(
-                "Tap the card on your phone, or type its number. A new card takes the place of your old one, which keeps its balance.",
+                "Tap the card on your phone, or type its number.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

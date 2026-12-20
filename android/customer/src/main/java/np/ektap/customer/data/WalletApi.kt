@@ -63,7 +63,7 @@ data class TopUp(val cardId: String, val amountPaisa: Long, val at: String)
 data class LinkCardRequest(val number: String)
 
 @Serializable
-data class LinkedCard(val id: String, val number: String, val replacedOldCard: Boolean = false)
+data class LinkedCard(val id: String, val number: String)
 
 @Serializable
 data class TopUpRequest(val cardId: String, val amountPaisa: Long, val requestId: String)
@@ -83,4 +83,4 @@ data class StartedTopUp(val topUp: TopUpState, val checkout: Checkout)
 
 /** [status] is PENDING, PAID or FAILED. [held]: paid, but the card was full, so EkTap holds the money. */
 @Serializable
-data class TopUpState(val id: String, val amountPaisa: Long, val provider: String, val status: String, val held: Boolean = false)
+data class TopUpState(val id: String, val cardUid: String, val amountPaisa: Long, val provider: String, val status: String, val held: Boolean = false)

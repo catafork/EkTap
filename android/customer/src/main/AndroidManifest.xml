@@ -28,6 +28,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="np.ektap.customer" android:host="auth-callback" />
             </intent-filter>
+            <!-- The website's /wallet/link page, once a card is linked with its code (Config.CARD_LINKED_RETURN). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="np.ektap.customer" android:host="card-linked" />
+            </intent-filter>
         </activity>
     </application>
 </manifest>

@@ -45,11 +45,18 @@ class MainActivity : ComponentActivity() {
         handleGoogleReturn(intent)
     }
 
-    /** Google sign-in comes back as np.ektap.customer://auth-callback?code=… */
+    /**
+     * Google sign-in comes back as np.ektap.customer://auth-callback?code=…, and the website's
+     * link-a-card page as np.ektap.customer://card-linked.
+     */
     private fun handleGoogleReturn(intent: Intent?) {
         val uri = intent?.data ?: return
-        if (uri.toString().startsWith(Config.GOOGLE_REDIRECT)) {
+        val link = uri.toString()
+        if (link.startsWith(Config.GOOGLE_REDIRECT)) {
             vm.finishGoogle(uri.getQueryParameter("code"), uri.getQueryParameter("error"))
+            intent.data = null
+        } else if (link.startsWith(Config.CARD_LINKED_RETURN)) {
+            vm.linkedOnWebsite()
             intent.data = null
         }
     }
