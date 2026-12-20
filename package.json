@@ -18,7 +18,10 @@
     "db:migrate": "tsx --env-file=.env server/db/migrate.ts",
     "db:seed": "tsx --env-file=.env server/db/seed.ts",
     "card:unknown": "tsx --env-file=.env server/card.ts unknown",
-    "card:add": "tsx --env-file=.env server/card.ts add"
+    "card:add": "tsx --env-file=.env server/card.ts add",
+    "fares:collect": "tsx tools/fares/collect.ts",
+    "fares:propose": "tsx tools/fares/propose.ts",
+    "fares:report": "tsx tools/fares/report.ts"
   },
   "dependencies": {
     "@fontsource-variable/anek-devanagari": "^5.3.1",
