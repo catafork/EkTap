@@ -64,9 +64,9 @@ export function RouteFare({ ride, onChange }: { ride: Ride; onChange: (ride: Rid
   }
 
   return (
-    <div className="rounded-2xl bg-card p-4 sm:p-6">
+    <div className="rounded-2xl border bg-card p-4 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xl font-bold">
+        <h2 className="text-lg font-semibold">
           {off === null
             ? ne
               ? 'अब ओर्लिने बिसौनी छान्नुहोस्'
@@ -122,7 +122,7 @@ export function RouteFare({ ride, onChange }: { ride: Ride; onChange: (ride: Rid
                           : 'scale-60 border-input bg-card',
                   )}
                 />
-                <span className={isEnd ? 'font-bold' : isInside ? '' : 'text-muted-foreground'}>
+                <span className={isEnd ? 'font-medium' : isInside ? '' : 'text-muted-foreground'}>
                   {stopName}
                   <span className="sr-only">
                     {off === null ? (ne ? ', यहाँ ओर्लिनुहोस्' : ', get off here') : ne ? ', यहाँ चढ्नुहोस्' : ', get on here'}

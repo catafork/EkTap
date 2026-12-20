@@ -72,7 +72,7 @@ describe('LanguageToggle', () => {
     expect(button.textContent).toBe('EN');
     expect(button.getAttribute('aria-pressed')).toBe('true');
     expect(container.textContent).toContain('तपाईंको फोनले भाडा लिन्छ');
-    expect(container.textContent).toContain('संस्करण १.१.०');
+    expect(container.textContent).toContain('संस्करण १.२.०');
     expect(container.textContent).not.toContain('Your phone takes the fares');
 
     await act(async () => {

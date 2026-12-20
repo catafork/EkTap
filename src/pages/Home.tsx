@@ -1,20 +1,29 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { Download, Plus } from 'lucide-react';
 import {
   discountedFarePaisa,
   KATHMANDU_VALLEY_DIESEL_PETROL,
   TIER_DISCOUNT_PERCENT,
 } from '../../shared/fares';
 import { splitFare } from '../../shared/split';
+import { PASSENGER_APP_DOWNLOAD_URL, PASSENGER_APP_VERSION } from '@/appDownload';
 import { useAccount } from '@/auth/useRole';
 import { Button } from '@/components/Button';
+import { CardFace } from '@/components/CardFace';
 import { HOME } from '@/components/PublicLayout';
 import { fareOf, FIRST_RIDE, RouteFare } from '@/components/RouteFare';
 import type { Ride } from '@/components/RouteFare';
 import { formatMoney, formatNumber, useLang, type Lang } from '@/i18n/lang';
+import { cn } from '@/lib/utils';
 
 const OWNER_PERCENT = 70;
 
+/** Large headings on this page: Anek at a medium weight, tight only where it is big. */
+const HEADING = 'font-display font-semibold tracking-tight text-balance ne:tracking-normal';
+const SECTION_TITLE = `${HEADING} text-3xl leading-tight sm:text-4xl ne:leading-snug`;
+
+/** The fare of the ride on the board above, shared out as a bus does it. */
 function WhereItGoes({ ride, lang }: { ride: Ride; lang: Lang }) {
   const ne = lang === 'ne';
   const fare = fareOf(ride) ?? (fareOf(FIRST_RIDE) as number);
@@ -35,9 +44,9 @@ function WhereItGoes({ ride, lang }: { ride: Ride; lang: Lang }) {
       ] as const);
 
   return (
-    <section className="grid items-center gap-8 lg:grid-cols-2 lg:gap-16">
+    <div className="flex flex-col justify-center gap-8">
       <div className="space-y-4">
-        <h2 className="lettering-section text-balance">
+        <h2 className={SECTION_TITLE}>
           {ne
             ? `सबैले एउटै ${formatMoney(fare, lang)} देख्छन्`
             : `Everyone sees the same ${formatMoney(fare, lang)}`}
@@ -49,38 +58,125 @@ function WhereItGoes({ ride, lang }: { ride: Ride; lang: Lang }) {
         </p>
       </div>
       <div>
-        <div className="flex h-24 gap-1 text-sm font-bold" aria-hidden="true">
-          <div
-            className="flex items-end rounded-l-2xl border-2 border-foreground bg-foreground p-4 text-background transition-[flex-grow] duration-300"
-            style={{ flexGrow: ownerPaisa }}
-          >
-            {ne ? 'मालिक' : 'Owner'}
-          </div>
-          <div
-            className="flex items-end rounded-r-2xl border-2 border-foreground bg-card p-4 transition-[flex-grow] duration-300"
-            style={{ flexGrow: driverPaisa }}
-          >
-            {ne ? 'चालक' : 'Driver'}
-          </div>
+        <div className="flex h-3 gap-1 overflow-hidden rounded-full" aria-hidden="true">
+          <div className="bg-primary transition-[flex-grow] duration-300 ease-out" style={{ flexGrow: ownerPaisa }} />
+          <div className="bg-muted-foreground/40 transition-[flex-grow] duration-300 ease-out" style={{ flexGrow: driverPaisa }} />
         </div>
         <dl className="mt-4 divide-y">
-          {rows.map(([label, paisa]) => (
-            <div key={label} className="flex justify-between py-3">
-              <dt>{label}</dt>
-              <dd className="font-display text-lg font-bold tabular-nums">
+          {rows.map(([label, paisa], index) => (
+            <div key={label} className="flex items-center justify-between gap-4 py-3">
+              <dt className="flex items-center gap-2.5 text-muted-foreground">
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    'size-2 rounded-full',
+                    index === 0 ? 'bg-foreground' : index === 1 ? 'bg-primary' : 'bg-muted-foreground/40',
+                  )}
+                />
+                {label}
+              </dt>
+              <dd className="font-medium tabular-nums">
                 {paisa > 0 && '+'}
                 {formatMoney(paisa, lang)}
               </dd>
             </div>
           ))}
         </dl>
-        <p className="mt-4 text-sm text-muted-foreground">
+        <p className="mt-3 text-sm text-muted-foreground">
           {ne
             ? 'यो एउटा उदाहरण हो। प्रत्येक मालिकले हिस्सा आफैं तोक्न सक्छन् र पहिले दिनको इन्धन खर्च कटाउन सक्छन्।'
             : 'An example. Each owner sets the split, and can take the day’s fuel out first.'}
         </p>
       </div>
-    </section>
+    </div>
+  );
+}
+
+/** The EkTap app as a passenger sees it, with the ride from the board as today's first. */
+function AppPreview({ lang }: { lang: Lang }) {
+  const ne = lang === 'ne';
+  const ride = fareOf(FIRST_RIDE) as number;
+  const activity = [
+    [ne ? 'बल्खु → तीनकुने' : 'Balkhu → Tinkune', ne ? 'आज, ८:१२' : 'Today, 8:12', -ride],
+    [ne ? 'eSewa बाट थपियो' : 'Added with eSewa', ne ? 'आज, ७:५८' : 'Today, 7:58', 50_000],
+    [ne ? 'तीनकुने → बल्खु' : 'Tinkune → Balkhu', ne ? 'हिजो, १८:४०' : 'Yesterday, 18:40', -ride],
+  ] as const;
+  return (
+    <div
+      aria-hidden="true"
+      className="mx-auto w-full max-w-[22rem] rounded-[2.75rem] bg-[#0b0d0c] p-2.5 shadow-2xl shadow-black/25 ring-1 ring-black/10"
+    >
+      <div className="overflow-hidden rounded-[2.25rem] bg-[#121413] px-4 pt-3 pb-6 text-[#f5f6f6]">
+        <div className="flex items-center justify-between px-2 font-mono text-xs text-[#b4bbb9]">
+          <span>9:41</span>
+          <span className="h-5 w-20 rounded-full bg-black" />
+          <span>4G</span>
+        </div>
+        {/* The wallet's own card, with its figure sized for a phone. */}
+        <div className="mt-5 [&_.lettering-figure]:text-4xl!">
+          <CardFace
+            uid="04DE000000000001"
+            tier="REGULAR"
+            tierExpiry="2027-12-31T00:00:00.000Z"
+            balancePaisa={41_250}
+            blocked={false}
+          />
+        </div>
+        <div className="mt-3 flex h-11 items-center justify-center gap-2 rounded-xl bg-[#4fc794] text-sm font-medium text-[#00261a]">
+          <Plus className="size-4" />
+          {ne ? 'रकम थप्नुहोस्' : 'Add money'}
+        </div>
+        <ul className="mt-4 divide-y divide-white/8">
+          {activity.map(([title, when, paisa]) => (
+            <li key={title} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+              <div>
+                <p>{title}</p>
+                <p className="text-xs text-[#b4bbb9]">{when}</p>
+              </div>
+              <p className={cn('tabular-nums', paisa > 0 && 'text-[#96e6c3]')}>
+                {paisa > 0 && '+'}
+                {formatMoney(paisa, lang)}
+              </p>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+/** What an owner's page shows for one bus on one day. Made up, to the same split as above. */
+function OwnerPreview({ lang }: { lang: Lang }) {
+  const ne = lang === 'ne';
+  const taken = 684_000;
+  const { ownerPaisa, driverPaisa } = splitFare(taken, { ownerPercent: OWNER_PERCENT, dailyFuelPaisa: 0 }, 0);
+  const rows = [
+    [ne ? 'यात्रा' : 'Trips', formatNumber(212, lang)],
+    [ne ? 'लिइएको भाडा' : 'Fares taken', formatMoney(taken, lang)],
+    [ne ? 'चालकको हिस्सा' : 'Driver’s share', formatMoney(driverPaisa, lang)],
+  ] as const;
+  return (
+    <div aria-hidden="true" className="rounded-2xl border bg-card p-6 shadow-sm">
+      <div className="flex items-center justify-between gap-3 text-sm">
+        <span className="font-medium">{ne ? 'बा २ ख ४५६७' : 'Ba 2 Kha 4567'}</span>
+        <span className="flex items-center gap-2 text-muted-foreground">
+          <span className="size-2 rounded-full bg-primary" />
+          {ne ? 'आज, बाटोमा' : 'Today, on the road'}
+        </span>
+      </div>
+      <p className="mt-6 text-sm text-muted-foreground">{ne ? 'तपाईंको हिस्सा' : 'Your share'}</p>
+      <p className="mt-1 font-display text-5xl font-semibold tracking-tight tabular-nums">
+        {formatMoney(ownerPaisa, lang)}
+      </p>
+      <dl className="mt-6 divide-y border-t">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between py-3 text-sm">
+            <dt className="text-muted-foreground">{label}</dt>
+            <dd className="font-medium tabular-nums">{value}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
@@ -139,21 +235,23 @@ export function Home() {
       ] as const);
 
   return (
-    <div className="space-y-16 sm:space-y-24">
+    <div className="space-y-24 sm:space-y-32">
       <title>{ne ? 'EkTap · जति यात्रा, त्यति भाडा' : 'EkTap · Pay for the distance you ride'}</title>
-      <section className="grid grid-cols-1 items-stretch gap-4 pt-3 lg:grid-cols-[1.05fr_1fr] lg:gap-6 lg:pt-6">
-        <div className="sign flex flex-col justify-between gap-8 px-6 py-8 sm:p-10">
-          <h1 className="lettering-hero text-balance">
+      <section className="grid items-center gap-12 pt-8 lg:grid-cols-[1.1fr_1fr] lg:gap-16 lg:pt-16">
+        <div className="space-y-8">
+          <h1 className={`${HEADING} text-5xl leading-[1.02] sm:text-6xl lg:text-7xl ne:leading-tight`}>
             <span className="block">{ne ? 'ट्याप अन।' : 'Tap on.'}</span>
             <span className="block">{ne ? 'ट्याप अफ।' : 'Tap off.'}</span>{' '}
-            {ne ? 'जति बाटो चढ्यो, त्यति मात्र भाडा।' : 'Pay for the road between.'}
+            <span className="text-muted-foreground">
+              {ne ? 'जति बाटो चढ्यो, त्यति मात्र भाडा।' : 'Pay for the road between.'}
+            </span>
           </h1>
-          <div className="space-y-6">
-            <p className="max-w-md text-lg text-muted-foreground">
-              {ne
-                ? 'बस र टेम्पोका लागि एउटै कार्ड। खुद्रा खोज्नु पर्दैन, भाडामा विवाद पनि हुँदैन।'
-                : 'One card for buses and tempos. No change to find, and no arguing over the fare.'}
-            </p>
+          <p className="max-w-md text-lg text-muted-foreground">
+            {ne
+              ? 'काठमाडौं उपत्यकाका बस र टेम्पोका लागि एउटै कार्ड। खुद्रा खोज्नु पर्दैन, भाडामा विवाद पनि हुँदैन।'
+              : 'One card for buses and tempos in the Kathmandu Valley. No change to find, and no arguing over the fare.'}
+          </p>
+          <div className="space-y-3">
             <div className="flex flex-wrap gap-3">
               <Button asChild size="xl">
                 <Link to={start}>
@@ -167,56 +265,62 @@ export function Home() {
                 </Link>
               </Button>
               <Button asChild size="xl" variant="secondary">
-                <Link to="/reader">{ne ? 'म बस चालक हुँ' : 'I drive a bus'}</Link>
+                <a href={PASSENGER_APP_DOWNLOAD_URL}>
+                  <Download />
+                  {ne ? 'एप डाउनलोड गर्नुहोस्' : 'Download the app'}
+                </a>
               </Button>
             </div>
+            <p className="font-mono text-xs text-muted-foreground">
+              {ne
+                ? `एन्ड्रोइड ८ वा नयाँ · संस्करण ${formatNumber(PASSENGER_APP_VERSION.slice(1), lang)}`
+                : `Android 8 or newer · version ${PASSENGER_APP_VERSION.slice(1)}`}
+            </p>
           </div>
         </div>
-        <RouteFare ride={ride} onChange={setRide} />
+        <AppPreview lang={lang} />
       </section>
 
-      <WhereItGoes ride={ride} lang={lang} />
+      <section className="grid items-stretch gap-12 lg:grid-cols-2 lg:gap-16">
+        <RouteFare ride={ride} onChange={setRide} />
+        <WhereItGoes ride={ride} lang={lang} />
+      </section>
 
-      <section>
-        <h2 className="lettering-section">
-          {ne ? 'बाटोमा जे पनि हुन सक्छ' : 'When the road goes wrong'}
-        </h2>
-        <dl className="mt-6 border-t-2 border-foreground">
+      <section className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
+        <h2 className={SECTION_TITLE}>{ne ? 'बाटोमा जे पनि हुन सक्छ' : 'When the road goes wrong'}</h2>
+        <dl className="grid gap-x-12 sm:grid-cols-2">
           {promises.map(([question, answer]) => (
-            <div
-              key={question}
-              className="grid gap-x-16 gap-y-1 border-b py-5 sm:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]"
-            >
-              <dt className="font-display text-xl font-bold">{question}</dt>
-              <dd className="text-muted-foreground">{answer}</dd>
+            <div key={question} className="border-t py-6">
+              <dt className="font-medium">{question}</dt>
+              <dd className="mt-2 text-muted-foreground">{answer}</dd>
             </div>
           ))}
         </dl>
       </section>
 
-      <section className="grid items-start gap-x-16 gap-y-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
-        <div className="space-y-3">
-          <h2 className="lettering-section">{ne ? 'यात्राको भाडादर' : 'What a ride costs'}</h2>
+      <section className="grid gap-x-16 gap-y-8 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)]">
+        <div className="space-y-4">
+          <h2 className={SECTION_TITLE}>{ne ? 'यात्राको भाडादर' : 'What a ride costs'}</h2>
           <p className="text-muted-foreground">
             {ne
               ? 'प्रणाली सुरु हुँदाका काठमाडौं उपत्यकाका भाडादरहरू। पूरा भाडा दूरीमा मात्र भर पर्छ।'
               : 'The Kathmandu Valley fares the system starts with. The full fare depends only on the distance.'}
           </p>
         </div>
-        <div className="rounded-2xl bg-card p-4 sm:p-5">
+        <div className="rounded-2xl border bg-card px-6 py-2">
           <table className="w-full text-left max-sm:text-sm">
             <thead>
-              <tr className="border-b-2 border-foreground text-sm">
-                <th scope="col" className="pb-2 font-semibold">
+              <tr className="border-b text-sm text-muted-foreground">
+                <th scope="col" className="py-3 font-medium">
                   {ne ? 'दूरी' : 'Distance'}
                 </th>
-                <th scope="col" className="pb-2 text-right font-semibold">
+                <th scope="col" className="py-3 text-right font-medium">
                   {ne ? 'पूरा' : 'Full'}
                 </th>
-                <th scope="col" className="pb-2 text-right font-semibold">
+                <th scope="col" className="py-3 text-right font-medium">
                   {ne ? 'विद्यार्थी' : 'Student'}
                 </th>
-                <th scope="col" className="pb-2 text-right font-semibold">
+                <th scope="col" className="py-3 text-right font-medium">
                   {ne ? 'ज्येष्ठ नागरिक' : 'Senior'}
                 </th>
               </tr>
@@ -235,11 +339,14 @@ export function Home() {
                 [ne ? 'त्योभन्दा बढी' : 'Any further', fares.aboveTopSlabPaisa] as const,
               ].map(([label, farePaisa]) => (
                 <tr key={label}>
-                  <th scope="row" className="py-2.5 font-semibold">
+                  <th scope="row" className="py-3 font-normal">
                     {label}
                   </th>
                   {(['REGULAR', 'STUDENT', 'SENIOR'] as const).map((tier) => (
-                    <td key={tier} className="py-2.5 text-right tabular-nums">
+                    <td
+                      key={tier}
+                      className={cn('py-3 text-right tabular-nums', tier === 'REGULAR' && 'font-medium')}
+                    >
                       {formatMoney(discountedFarePaisa(farePaisa, tier), lang)}
                     </td>
                   ))}
@@ -250,30 +357,36 @@ export function Home() {
         </div>
       </section>
 
-      <section className="sign grid gap-x-16 gap-y-8 px-6 py-8 sm:p-12 lg:grid-cols-2">
+      <section className="grid items-center gap-12 rounded-3xl bg-muted p-6 sm:p-12 lg:grid-cols-2 lg:gap-16">
         <div>
-          <h2 className="lettering-section text-balance">
+          <h2 className={SECTION_TITLE}>
             {ne
               ? 'बस मालिक हुनुहुन्छ? बस फर्कनुअघि नै आम्दानी थाहा पाउनुहोस्।'
-              : 'Own a bus? Know what it earned before it is back.'}
+              : 'Own a bus? Know what it earned before it is back'}
           </h2>
-          <p className="mt-4 text-muted-foreground">
+          <p className="mt-4 max-w-lg text-muted-foreground">
             {ne
               ? 'प्रत्येक यात्राको भाडा तुरुन्तै हेर्नुहोस्, हरेक साँझ चालकलाई उनको हिस्सा दिनुहोस्, र अहिलेको दैनिक भाडा (ठेक्का) सँग तुलना गर्नुहोस्।'
               : 'See each trip as it is charged, pay drivers their share every night, and compare it with the daily lease you charge now.'}
           </p>
-          <Button asChild size="xl" className="mt-6">
+          <ol className="mt-8">
+            {ownerSteps.map((step, index) => (
+              <li key={step} className="relative flex items-center gap-4 pb-5 last:pb-0">
+                {index < ownerSteps.length - 1 && (
+                  <span aria-hidden="true" className="absolute top-3 bottom-0 left-[0.6875rem] w-0.5 bg-primary/30" />
+                )}
+                <span className="z-10 flex size-6 shrink-0 items-center justify-center rounded-full border-2 border-primary bg-muted font-mono text-xs text-primary">
+                  {formatNumber(index + 1, lang)}
+                </span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+          <Button asChild size="xl" className="mt-8">
             <Link to={start}>{ne ? 'एउटा बसबाट सुरु गर्नुहोस्' : 'Start with one bus'}</Link>
           </Button>
         </div>
-        <ol className="self-center divide-y">
-          {ownerSteps.map((step, index) => (
-            <li key={step} className="flex items-baseline gap-5 py-4 first:pt-0 last:pb-0">
-              <span className="lettering-section w-8 shrink-0">{formatNumber(index + 1, lang)}</span>
-              <span className="text-lg font-semibold">{step}</span>
-            </li>
-          ))}
-        </ol>
+        <OwnerPreview lang={lang} />
       </section>
     </div>
   );

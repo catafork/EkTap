@@ -36,7 +36,7 @@ class LoginViewModel(private val repo: EkTapRepository) : ViewModel() {
     init {
         viewModelScope.launch {
             repo.lastServerUrl.first()
-                ?.takeIf { it != EkTapApi.OLD_LOCAL_DEFAULT }
+                ?.takeIf { it !in EkTapApi.OLD_SERVERS }
                 ?.let { url -> _ui.update { it.copy(server = url) } }
         }
     }
