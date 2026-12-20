@@ -49,6 +49,12 @@ class TripViewModel(private val repo: EkTapRepository) : ViewModel() {
     val onBoard = repo.openRideCount
     val syncing = repo.syncing
     val ready = repo.ready.state(true)
+    val followingWebsite = repo.followingWebsite
+
+    /** Where the bus is, by its closest stop: at it within [AT_STOP_KM], else near it. */
+    val place = combine(repo.position, repo.stops) { p, stops ->
+        StopLocator.closest(stops, p.lat, p.lng)?.let { (stop, km) -> Place(stop.name, stop.nameNe, km <= AT_STOP_KM) }
+    }.state(null)
     val nearStop = combine(repo.position, repo.stops) { p, stops -> StopLocator.nearest(stops, p.lat, p.lng)?.name }.state(null)
 
     private val _mode = MutableStateFlow(Mode.CHARGE)
@@ -102,3 +108,9 @@ class TripViewModel(private val repo: EkTapRepository) : ViewModel() {
 
     private fun <T> Flow<T>.state(initial: T): StateFlow<T> = stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)
 }
+
+/** The closest stop to the bus, and whether the bus is at it. */
+data class Place(val name: String, val nameNe: String?, val atStop: Boolean)
+
+/** Within this of a stop, the bus is at it. */
+private const val AT_STOP_KM = 0.15

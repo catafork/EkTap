@@ -46,6 +46,8 @@
 
     <!-- Trip: status -->
     <string name="near_stop">Near %1$s</string>
+    <string name="at_stop">At %1$s</string>
+    <string name="following_owner_map">Following the owner’s map</string>
     <string name="waiting_gps">Waiting for GPS…</string>
     <string name="gps_ready">GPS ready</string>
     <string name="allow_location">Allow location</string>

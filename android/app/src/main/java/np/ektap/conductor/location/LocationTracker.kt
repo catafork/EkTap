@@ -40,6 +40,10 @@ class LocationTracker(private val context: Context, private val scope: Coroutine
 
     private val _demo = MutableStateFlow(false)
     val demo: StateFlow<Boolean> = _demo.asStateFlow()
+
+    /** True while demo mode drives where the owner drags the bus on the website. */
+    private val _following = MutableStateFlow(false)
+    val following: StateFlow<Boolean> = _following.asStateFlow()
     private var demoJob: Job? = null
     private var tracking = false
 
@@ -91,6 +95,7 @@ class LocationTracker(private val context: Context, private val scope: Coroutine
 
     fun setDemo(enabled: Boolean, stops: List<Stop>, website: suspend () -> DemoPositionDto?) {
         _demo.value = enabled
+        _following.value = false
         demoJob?.cancel()
         demoJob = null
         if (enabled) demoJob = scope.launch { demoDrive(stops.sortedBy { it.seq }, website) }
@@ -109,6 +114,7 @@ class LocationTracker(private val context: Context, private val scope: Coroutine
         while (scope.isActive) {
             delay(DEMO_TICK_MS)
             val dragged = website()?.takeIf { isFresh(it.updatedAt) }
+            _following.value = dragged != null
             if (dragged != null) {
                 // The website's odometer starts again at 0 when its map is opened again.
                 val grew = websiteMetres?.let { dragged.odometerMetres - it }?.takeIf { it > 0 } ?: 0

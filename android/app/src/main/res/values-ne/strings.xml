@@ -42,6 +42,8 @@
     <string name="sync_now">अहिले सिंक गर्नुहोस्</string>
 
     <string name="near_stop">%1$s नजिक</string>
+    <string name="at_stop">%1$s मा</string>
+    <string name="following_owner_map">मालिकको नक्सा पछ्याउँदै</string>
     <string name="waiting_gps">GPS पर्खँदै…</string>
     <string name="gps_ready">GPS तयार</string>
     <string name="allow_location">लोकेसन अनुमति दिनुहोस्</string>

@@ -86,6 +86,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -127,6 +128,8 @@ fun TripScreen(onEarnings: () -> Unit, vm: TripViewModel = viewModel(factory = A
     val syncing by vm.syncing.collectAsStateWithLifecycle()
     val ready by vm.ready.collectAsStateWithLifecycle()
     val nearStop by vm.nearStop.collectAsStateWithLifecycle()
+    val place by vm.place.collectAsStateWithLifecycle()
+    val following by vm.followingWebsite.collectAsStateWithLifecycle()
     val mode by vm.mode.collectAsStateWithLifecycle()
     val result by vm.result.collectAsStateWithLifecycle()
 
@@ -194,8 +197,31 @@ fun TripScreen(onEarnings: () -> Unit, vm: TripViewModel = viewModel(factory = A
                 title = {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(plate, style = MaterialTheme.typography.titleLarge)
-                        if (routeName.isNotEmpty()) {
+                        val here = place
+                        if (here != null) {
+                            val name = if (LocalConfiguration.current.locales[0].language == "ne") here.nameNe ?: here.name else here.name
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(
+                                    Icons.Rounded.Place,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Text(
+                                    stringResource(if (here.atStop) R.string.at_stop else R.string.near_stop, name),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        } else if (routeName.isNotEmpty()) {
                             Text(routeName, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        if (following) {
+                            Text(
+                                stringResource(R.string.following_owner_map),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 },

@@ -18,6 +18,12 @@ object StopLocator {
         return 2 * EARTH_RADIUS_KM * asin(sqrt(a))
     }
 
+    /** The closest stop however far, with how far it is in km, or null with no position or stops. */
+    fun closest(stops: List<Stop>, lat: Double?, lng: Double?): Pair<Stop, Double>? {
+        if (lat == null || lng == null) return null
+        return stops.map { it to haversineKm(lat, lng, it.lat, it.lng) }.minByOrNull { it.second }
+    }
+
     /** Nearest stop within [MAX_DISTANCE_KM], or null. */
     fun nearest(stops: List<Stop>, lat: Double?, lng: Double?): Stop? {
         if (lat == null || lng == null) return null

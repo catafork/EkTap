@@ -93,6 +93,7 @@ class EkTapRepository(
     val online: StateFlow<Boolean> = connectivity.online
     val position = location.position
     val demo = location.demo
+    val followingWebsite = location.following
 
     val stops: StateFlow<List<Stop>> = db.stops().observeAll()
         .map { list -> list.map { it.toDomain() } }
