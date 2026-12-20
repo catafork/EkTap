@@ -26,6 +26,7 @@ import np.ektap.conductor.data.db.OutboxEventEntity
 import np.ektap.conductor.data.db.StopEntity
 import np.ektap.conductor.data.net.BusDto
 import np.ektap.conductor.data.net.CardDto
+import np.ektap.conductor.data.net.DemoPositionDto
 import np.ektap.conductor.data.net.DeviceLoginRequest
 import np.ektap.conductor.data.net.EkTapApi
 import np.ektap.conductor.data.net.EventDto
@@ -174,7 +175,22 @@ class EkTapRepository(
         lastTaps.clear()
     }
 
-    fun setDemo(enabled: Boolean) = location.setDemo(enabled, stops.value)
+    fun setDemo(enabled: Boolean) = location.setDemo(enabled, stops.value, ::websiteDemoPosition)
+
+    /** Where the owner put the bus on the website's demo map, or null when offline or never. */
+    private suspend fun websiteDemoPosition(): DemoPositionDto? {
+        val s = currentSession() ?: return null
+        if (!online.value || s.revoked) return null
+        return try {
+            api(s.serverUrl).demoPosition().position
+        } catch (e: HttpException) {
+            null
+        } catch (e: IOException) {
+            null
+        } catch (e: SerializationException) {
+            null
+        }
+    }
 
     fun requestSync() = SyncScheduler.syncNow(context)
 

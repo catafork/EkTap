@@ -25,6 +25,9 @@ interface EkTapApi {
     @GET("sync/card/{uid}")
     suspend fun card(@Path("uid") uid: String): CardDto
 
+    @GET("sync/demo-position")
+    suspend fun demoPosition(): DemoPositionResponse
+
     @GET("sync/state")
     suspend fun state(@Query("since") since: String?): StateResponse
 

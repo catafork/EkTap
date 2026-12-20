@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Looper
+import java.time.Instant
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.LocationCallback
 import com.google.android.gms.location.LocationRequest
@@ -19,12 +20,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import np.ektap.conductor.data.net.DemoPositionDto
 import np.ektap.conductor.domain.Fix
 import np.ektap.conductor.domain.Odometer
 import np.ektap.conductor.domain.Position
 import np.ektap.conductor.domain.Stop
 
-/** GPS odometer. Real fixes come from the fused provider; demo mode drives along the route instead. */
+/**
+ * GPS odometer. Real fixes come from the fused provider. Demo mode drives where the
+ * owner drags the bus on the website's live demo map, or along the route by itself
+ * when nobody has dragged it lately.
+ */
 class LocationTracker(private val context: Context, private val scope: CoroutineScope) {
     private val client = LocationServices.getFusedLocationProviderClient(context)
     private val odometer = Odometer()
@@ -78,25 +84,42 @@ class LocationTracker(private val context: Context, private val scope: Coroutine
     }
 
     fun resetShift() {
-        setDemo(false, emptyList())
+        setDemo(false, emptyList()) { null }
         restore(0.0)
         _position.value = Position()
     }
 
-    fun setDemo(enabled: Boolean, stops: List<Stop>) {
+    fun setDemo(enabled: Boolean, stops: List<Stop>, website: suspend () -> DemoPositionDto?) {
         _demo.value = enabled
         demoJob?.cancel()
         demoJob = null
-        if (enabled) demoJob = scope.launch { demoDrive(stops.sortedBy { it.seq }) }
+        if (enabled) demoJob = scope.launch { demoDrive(stops.sortedBy { it.seq }, website) }
     }
 
-    /** Ping-pongs along the route's stops, [DEMO_KM_PER_TICK] per tick. */
-    private suspend fun demoDrive(stops: List<Stop>) {
+    /**
+     * Each tick: go where the website last put the bus, adding what its odometer grew
+     * by. With no fresh position from it, ping-pong along the route's stops instead,
+     * [DEMO_KM_PER_TICK] per tick.
+     */
+    private suspend fun demoDrive(stops: List<Stop>, website: suspend () -> DemoPositionDto?) {
         var leg = 0
         var forward = true
         var progressKm = 0.0
+        var websiteMetres: Int? = null
         while (scope.isActive) {
             delay(DEMO_TICK_MS)
+            val dragged = website()?.takeIf { isFresh(it.updatedAt) }
+            if (dragged != null) {
+                // The website's odometer starts again at 0 when its map is opened again.
+                val grew = websiteMetres?.let { dragged.odometerMetres - it }?.takeIf { it > 0 } ?: 0
+                websiteMetres = dragged.odometerMetres
+                synchronized(lock) {
+                    odometer.add(grew / 1000.0)
+                    _position.value = Position(dragged.lat, dragged.lng, odometer.km, hasFix = true)
+                }
+                continue
+            }
+            websiteMetres = null
             if (stops.size < 2) {
                 synchronized(lock) {
                     odometer.add(DEMO_KM_PER_TICK)
@@ -130,7 +153,13 @@ class LocationTracker(private val context: Context, private val scope: Coroutine
         }
     }
 
+    private fun isFresh(updatedAt: String): Boolean =
+        runCatching { System.currentTimeMillis() - Instant.parse(updatedAt).toEpochMilli() < WEBSITE_FRESH_MS }
+            .getOrDefault(false)
+
     companion object {
+        /** A position from the website older than this is a finished demo: drive by itself again. */
+        const val WEBSITE_FRESH_MS = 10 * 60_000L
         const val INTERVAL_MS = 2_000L
         const val DEMO_TICK_MS = 1_000L
         const val DEMO_KM_PER_TICK = 0.2

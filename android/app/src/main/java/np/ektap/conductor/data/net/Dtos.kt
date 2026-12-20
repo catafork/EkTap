@@ -78,3 +78,10 @@ data class StateResponse(
     val rules: Rules,
     val cards: List<CardDto> = emptyList(),
 )
+
+/** Where the owner dragged this bus on the website's live demo map. */
+@Serializable
+data class DemoPositionDto(val lat: Double, val lng: Double, val odometerMetres: Int, val updatedAt: String)
+
+@Serializable
+data class DemoPositionResponse(val position: DemoPositionDto? = null)
