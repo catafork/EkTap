@@ -31,7 +31,7 @@ const REVIEW: Record<NonNullable<AdminTopUp['review']>, string> = {
   UNCLEAR: 'The provider reports something unusual. Nothing was added.',
 };
 
-const PROVIDER = { CASH: 'Cash', ESEWA: 'eSewa', MOCK: 'Demo' };
+const PROVIDER = { CASH: 'Cash', ESEWA: 'eSewa', KHALTI: 'Khalti', MOCK: 'Demo' };
 
 export function TopUps() {
   const [review, setReview] = useState('');

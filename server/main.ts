@@ -17,7 +17,7 @@ export const app = createApp(
     requireEnv('VITE_SUPABASE_PUBLISHABLE_KEY'),
   ),
   {
-    payments: paymentProviders(process.env.DEMO_MODE),
+    payments: paymentProviders(process.env.DEMO_MODE, process.env.KHALTI_SECRET_KEY),
     sendTransfer: simulatedTransfer,
     photos: secretKey ? supabasePhotoStore(supabaseUrl, secretKey) : null,
     cronSecret: process.env.CRON_SECRET,

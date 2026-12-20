@@ -733,7 +733,7 @@ export type WalletOverview = {
 };
 
 /** MOCK works only on a server started with DEMO_MODE=true. */
-export type OnlineProvider = 'ESEWA' | 'MOCK';
+export type OnlineProvider = 'ESEWA' | 'KHALTI' | 'MOCK';
 
 /** GET /api/wallet/topups, in pages, and one of them */
 export type TopUp = {

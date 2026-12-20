@@ -1811,13 +1811,16 @@ demo mode: otherwise it answers `PROVIDER_NOT_AVAILABLE`.
    redirect itself as proof.
 
 - **Role:** `PASSENGER`
-- **Input:** `StartTopUpRequest`. Whole rupees, from Rs 10. `provider` is `ESEWA`
-  or `MOCK`. `MOCK` pays at once without money, and only works on a server
-  started with `DEMO_MODE=true`.
+- **Input:** `StartTopUpRequest`. Whole rupees, from Rs 10. `provider` is `ESEWA`,
+  `KHALTI` or `MOCK`. `KHALTI` works only on a server with `KHALTI_SECRET_KEY`
+  set; its `checkout` is a page to open (`GET`, no fields), and Khalti's pidx is
+  the top-up's `providerReference` from the start. `MOCK` pays at once without
+  money, and only works on a server started with `DEMO_MODE=true`.
 - **Output:** 201 with a `StartTopUpResponse`
 - **Errors:** 404 `UNKNOWN_CARD`, 409 `CARD_BLOCKED`, 400 `BALANCE_CAP_EXCEEDED` (a
   card holds up to Rs 2,000, and pending top-ups count), 400
-  `PROVIDER_NOT_AVAILABLE`, 400 `INVALID_CARD_ID`
+  `PROVIDER_NOT_AVAILABLE`, 400 `INVALID_CARD_ID`, 502 `PROVIDER_UNREACHABLE` when
+  Khalti does not make the payment page (the top-up is then `FAILED`)
 
 ```json
 { "cardUid": "04A22B1C5D8001", "amountPaisa": 50000, "provider": "ESEWA" }

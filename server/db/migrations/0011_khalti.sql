@@ -1,0 +1,1 @@
+ALTER TYPE "public"."topup_provider" ADD VALUE 'KHALTI' BEFORE 'MOCK';

@@ -11,8 +11,11 @@ import { PAISA_PER_RUPEE, rupeesToPaisa } from '../shared/money.js';
 import { PROVIDER_TIMEOUT_MS } from './config.js';
 import { ApiProblem } from './errors.js';
 
-/** A top-up as a provider sees it. The id is what both sides call the payment. */
-export type Payment = { id: string; amountPaisa: number };
+/**
+ * A top-up as a provider sees it. The id is what both sides call the payment.
+ * providerReference is what checkout gave back, for a provider that names the payment itself.
+ */
+export type Payment = { id: string; amountPaisa: number; providerReference?: string | null };
 
 export type PaymentState =
   | { state: 'PAID'; amountPaisa: number; reference: string }
@@ -25,8 +28,11 @@ export type PaymentState =
   | { state: 'UNCLEAR' };
 
 export interface PaymentProvider {
-  /** What the browser must send, and where, for the passenger to pay. */
-  checkout(payment: Payment, returnUrl: string): Checkout;
+  /**
+   * What the browser must send, and where, for the passenger to pay. `reference`: the
+   * provider's own name for the payment, kept as the top-up's providerReference.
+   */
+  checkout(payment: Payment, returnUrl: string): Promise<Checkout & { reference?: string }>;
   /**
    * Look at what the browser brought back. True when it says the payment went
    * through, false when it says nothing. Throws BAD_SIGNATURE when it is forged.
@@ -42,7 +48,7 @@ export type PaymentProviders = Partial<Record<OnlineProvider, PaymentProvider>>;
 
 /** Takes no money and always succeeds. Only for demos: see paymentProviders. */
 export const mockProvider: PaymentProvider = {
-  checkout: (_payment, returnUrl) => ({ url: returnUrl, method: 'GET', fields: {} }),
+  checkout: async (_payment, returnUrl) => ({ url: returnUrl, method: 'GET', fields: {} }),
   readReturn: () => true,
   check: async ({ id, amountPaisa }) => ({
     state: 'PAID',
@@ -116,7 +122,7 @@ export function esewaProvider(settings: EsewaSettings): PaymentProvider {
   const { formUrl, statusUrl, productCode, secretKey } = settings;
 
   return {
-    checkout(payment, returnUrl) {
+    async checkout(payment, returnUrl) {
       const total = esewaAmount(payment);
       const fields = {
         amount: total,
@@ -204,15 +210,102 @@ export function esewaProvider(settings: EsewaSettings): PaymentProvider {
   };
 }
 
+// ---- Khalti ePayment v2 ----
+
+/**
+ * Khalti's sandbox, from https://docs.khalti.com/khalti-epayment/, read on
+ * 2026-12-20. Its secret key comes from a merchant account on
+ * https://test-admin.khalti.com and belongs in .env. Live: https://khalti.com/api/v2/
+ */
+export const KHALTI_SANDBOX_API = 'https://dev.khalti.com/api/v2/';
+
+function khaltiUnreachable(): ApiProblem {
+  return new ApiProblem('PROVIDER_UNREACHABLE', 'Khalti is not answering. Try again in a minute.');
+}
+
+/**
+ * Khalti hands out the payment page itself, and names the payment with a pidx:
+ * checkout asks for both, and check looks the payment up by that pidx.
+ */
+export function khaltiProvider(apiUrl: string, secretKey: string): PaymentProvider {
+  async function call(path: string, body: object): Promise<{ status: number; answer: Record<string, unknown> }> {
+    try {
+      const response = await fetch(apiUrl + path, {
+        method: 'POST',
+        headers: { Authorization: `Key ${secretKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
+      });
+      return { status: response.status, answer: { ...((await response.json()) as object) } };
+    } catch {
+      throw khaltiUnreachable();
+    }
+  }
+
+  return {
+    async checkout(payment, returnUrl) {
+      const { status, answer } = await call('epayment/initiate/', {
+        return_url: returnUrl,
+        website_url: new URL(returnUrl).origin,
+        amount: payment.amountPaisa,
+        purchase_order_id: payment.id,
+        purchase_order_name: 'EkTap card top-up',
+      });
+      if (status !== 200 || typeof answer.pidx !== 'string' || typeof answer.payment_url !== 'string') {
+        throw khaltiUnreachable();
+      }
+      return { url: answer.payment_url, method: 'GET', fields: {}, reference: answer.pidx };
+    },
+
+    readReturn(payment, query) {
+      if (query.pidx === undefined) return false;
+      if (query.pidx !== payment.providerReference) {
+        throw new ApiProblem('BAD_SIGNATURE', 'This did not come from Khalti.');
+      }
+      return query.status === 'Completed';
+    },
+
+    async check(payment) {
+      if (!payment.providerReference) return { state: 'NOT_FOUND' };
+      const { status, answer } = await call('epayment/lookup/', { pidx: payment.providerReference });
+      if (status === 404) return { state: 'NOT_FOUND' };
+      if (status !== 200) throw khaltiUnreachable();
+      switch (answer.status) {
+        case 'Completed':
+          // Khalti counts in paisa, as we do.
+          return Number.isSafeInteger(answer.total_amount) && typeof answer.transaction_id === 'string'
+            ? { state: 'PAID', amountPaisa: answer.total_amount as number, reference: answer.transaction_id }
+            : { state: 'UNCLEAR' };
+        case 'Pending':
+          return { state: 'PENDING' };
+        case 'Initiated':
+          // The page was made and nobody has paid on it yet.
+          return { state: 'NOT_FOUND' };
+        case 'Expired':
+        case 'User canceled':
+          return { state: 'FAILED' };
+        default:
+          // Refunded, Partially Refunded, or something Khalti added later.
+          return { state: 'UNCLEAR' };
+      }
+    },
+  };
+}
+
 // ---- Which ones are on ----
 
 /**
  * The providers this server offers. The mock puts money on cards that nobody
- * paid, so it is there only when DEMO_MODE is exactly "true".
+ * paid, so it is there only when DEMO_MODE is exactly "true". Khalti is there
+ * once its secret key is in .env.
  */
-export function paymentProviders(demoMode: string | undefined): PaymentProviders {
+export function paymentProviders(
+  demoMode: string | undefined,
+  khaltiSecretKey?: string,
+): PaymentProviders {
   return {
     ESEWA: esewaProvider(ESEWA_SANDBOX),
+    ...(khaltiSecretKey ? { KHALTI: khaltiProvider(KHALTI_SANDBOX_API, khaltiSecretKey) } : {}),
     ...(demoMode === 'true' ? { MOCK: mockProvider } : {}),
   };
 }
