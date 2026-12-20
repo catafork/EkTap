@@ -3,6 +3,7 @@ import { asc } from 'drizzle-orm';
 import { afterEach, describe, expect, it } from 'vitest';
 import type {
   BusesResponse,
+  DemoPositionResponse,
   OwnerDriver,
   OwnerOperator,
   OwnerPhone,
@@ -12,6 +13,7 @@ import type {
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
 import {
   auditLog,
+  demoPositions,
   devices,
   drivers,
   operators,
@@ -107,6 +109,11 @@ describe('one owner and another owner’s things', () => {
       body: { dailyLeasePaisa: 1 },
       error: 'UNKNOWN_VEHICLE',
     }),
+    'PUT /vehicles/:id/demo-position': (them) => ({
+      path: `/vehicles/${them.vehicleId}/demo-position`,
+      body: { lat: 27.7, lng: 85.3, odometerMetres: 0 },
+      error: 'UNKNOWN_VEHICLE',
+    }),
     'POST /split-rules': (them) => ({
       path: '/split-rules',
       body: { operatorId: them.operatorId, ownerPercent: 1, driverPercent: 99 },
@@ -163,6 +170,7 @@ describe('one owner and another owner’s things', () => {
       await db.select().from(splitRules).orderBy(asc(splitRules.id)),
       await db.select().from(payouts).orderBy(asc(payouts.id)),
       await db.select().from(auditLog),
+      await db.select().from(demoPositions),
     ];
     const before = await everything();
 
@@ -290,6 +298,27 @@ describe('vehicles', () => {
   it('need something to change', async () => {
     const { koshi } = await start();
     expect((await koshi('PATCH', '/vehicles/DEMO-BUS-1', {})).status).toBe(400);
+  });
+});
+
+describe('the live demo', () => {
+  it('puts a bus where the owner dragged it, for its phone to follow', async () => {
+    const { call, koshi } = await start();
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const followed = async () =>
+      ((await (await call('/sync/demo-position', { token })).json()) as DemoPositionResponse).position;
+    expect(await followed()).toBeNull();
+
+    const put = (body: object) => koshi('PUT', '/vehicles/DEMO-BUS-1/demo-position', body);
+    expect(await put({ lat: 27.69, lng: 85.29, odometerMetres: 1200 })).toMatchObject({
+      status: 200,
+      body: { lat: 27.69, lng: 85.29, odometerMetres: 1200 },
+    });
+    await put({ lat: 27.68, lng: 85.3, odometerMetres: 2400 });
+    expect(await followed()).toMatchObject({ lat: 27.68, lng: 85.3, odometerMetres: 2400 });
+
+    expect((await put({ lat: 91, lng: 85, odometerMetres: 0 })).status).toBe(400);
+    expect((await put({ lat: 27, lng: 85, odometerMetres: 1.5 })).status).toBe(400);
   });
 });
 

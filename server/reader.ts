@@ -17,6 +17,7 @@ import { Router } from 'express';
 import type { RequestHandler, Response } from 'express';
 import type {
   BusesResponse,
+  DemoPositionResponse,
   PairDeviceRequest,
   PairDeviceResponse,
   PhoneCard,
@@ -54,6 +55,7 @@ import {
 import type { Db } from './db/client.js';
 import {
   cards,
+  demoPositions,
   devices,
   drivers,
   ledgerEntries,
@@ -695,6 +697,25 @@ export function readerRouter(db: Db): Router {
         debounceSeconds: READER_DEBOUNCE_SECONDS,
       },
       cards: await phoneCards(db, changed, now),
+    });
+  });
+
+  router.get('/sync/demo-position', paired, async (_req, res: Response<DemoPositionResponse>) => {
+    const device = res.locals.device as ReaderDevice;
+    const [row] = await db
+      .select()
+      .from(demoPositions)
+      .where(eq(demoPositions.vehicleId, device.vehicleId));
+    res.json({
+      position:
+        row === undefined
+          ? null
+          : {
+              lat: row.lat,
+              lng: row.lng,
+              odometerMetres: row.odometerMetres,
+              updatedAt: row.updatedAt.toISOString(),
+            },
     });
   });
 

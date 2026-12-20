@@ -164,6 +164,18 @@ The token is shown once. The server stores only its hash.
 
 ## Conductor phones: sync
 
+### GET /api/sync/demo-position
+
+Where the bus's owner last put it on the website's live demo map, or `null`.
+Only a phone in demo mode asks for it; without it, taking fares never needs it.
+
+- **Auth:** the phone's token
+- **Output:** `DemoPositionResponse`
+
+```json
+{ "position": { "lat": 27.6845, "lng": 85.2966, "odometerMetres": 1830, "updatedAt": "2026-12-20T03:10:00.000Z" } }
+```
+
 ### GET /api/sync/state
 
 Everything a phone needs to take fares offline.
@@ -2083,6 +2095,24 @@ else.
 
 ```json
 { "dailyLeasePaisa": 250000 }
+```
+
+### PUT /api/owner/vehicles/:id/demo-position
+
+Put the bus where the owner dragged it on the website's live demo map. A phone
+paired to this bus, in demo mode, follows it (`GET /api/sync/demo-position`), so
+real cards tapped on the phone are charged for the distance dragged.
+`odometerMetres` is the website's own count of metres dragged since its map
+opened; the phone adds only what it grows by. Only the latest position is kept.
+The website sends at most one a second.
+
+- **Role:** `OWNER`
+- **Input:** `SetDemoPositionRequest`
+- **Output:** `DemoPosition`
+- **Errors:** 404 `UNKNOWN_VEHICLE`
+
+```json
+{ "lat": 27.6845, "lng": 85.2966, "odometerMetres": 1830 }
 ```
 
 ### GET /api/owner/split-rules

@@ -751,3 +751,19 @@ export const ledgerEntries = pgTable(
     ),
   ],
 ).enableRLS();
+
+/**
+ * Where an owner has dragged a bus on the website's live demo. A phone on that bus
+ * in demo mode drives to it, so a demo can show real taps charged by distance.
+ * Only the latest position is kept.
+ */
+export const demoPositions = pgTable('demo_positions', {
+  vehicleId: varchar('vehicle_id', { length: VEHICLE_MAX_LENGTH })
+    .primaryKey()
+    .references(() => vehicles.id),
+  lat: doublePrecision('lat').notNull(),
+  lng: doublePrecision('lng').notNull(),
+  /** The website's own count of metres dragged. The phone adds what it grows by. */
+  odometerMetres: integer('odometer_metres').notNull(),
+  updatedAt: time('updated_at').notNull(),
+}).enableRLS();
