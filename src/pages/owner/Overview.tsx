@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { ChevronRight, MapPinned } from 'lucide-react';
 import type { Figures, OwnerOperator, OwnerSummary } from '../../../shared/api';
 import { addDays, nepalDay } from '../../../shared/nepalTime';
 import { listOf, useApi, useLoad } from '@/api';
@@ -138,6 +139,25 @@ export function Overview() {
           </Select>
         }
       />
+
+      <Link
+        to="/owner/demo"
+        className="flex items-center gap-4 rounded-2xl border bg-card p-4 transition-colors hover:bg-secondary"
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+          <MapPinned className="size-5" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-medium">{t('Move a bus on the map', 'नक्सामा बस सार्नुहोस्')}</span>
+          <span className="block text-sm text-muted-foreground">
+            {t(
+              'Pick a bus, drag it, and watch the fares change with the distance.',
+              'बस छान्नुहोस्, तान्नुहोस्, र दूरीअनुसार भाडा बदलिएको हेर्नुहोस्।',
+            )}
+          </span>
+        </span>
+        <ChevronRight className="size-5 text-muted-foreground" />
+      </Link>
 
       {failed && <LoadFailed onRetry={() => void reload()} />}
       {pending.map((operator) => (

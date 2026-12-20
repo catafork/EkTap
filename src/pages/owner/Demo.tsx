@@ -2,10 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import type { OwnerVehicle, SplitRuleVersion } from '../../../shared/api';
 import type { Point } from '../../../shared/distance';
 import { api, listOf, useLoad } from '@/api';
-import { Empty, Field, LoadFailed, Loading, Notice, PageHeader, Panel, Select } from '@/components/kit';
+import { Bus } from 'lucide-react';
+import { Empty, LoadFailed, Loading, Notice, PageHeader, Panel } from '@/components/kit';
 import { RideDemo } from '@/components/RideDemo';
 import { DEMO_ROUTE_STOPS } from '@/demoRoute';
 import { useLocale } from '@/i18n/lang';
+import { cn } from '@/lib/utils';
 
 /** How often the bus's place goes to the server while it is dragged: once a second. */
 const SEND_EVERY_MS = 1000;
@@ -47,10 +49,10 @@ export function Demo() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title={t('Live demo', 'प्रत्यक्ष नमुना')}>
+      <PageHeader title={t('Move a bus', 'बस सार्नुहोस्')}>
         {t(
-          'Drag one of your buses along its route and tap cards on and off. The fare follows the distance, and your split shares it out. No real card is charged.',
-          'आफ्नो बसलाई रुटमा तान्नुहोस् र कार्ड ट्याप अन र अफ गर्नुहोस्। भाडा दूरीअनुसार बढ्छ, र तपाईंको बाँडफाँटले बाँड्छ। कुनै वास्तविक कार्डबाट रकम काटिँदैन।',
+          'Pick one of your buses and drag it on the map. Its place changes as you drag, and the fare of everyone on board changes with the distance.',
+          'आफ्नो बस छानेर नक्सामा तान्नुहोस्। तान्दै जाँदा बसको ठाउँ बदलिन्छ, र दूरीअनुसार चढेका सबैको भाडा बदलिन्छ।',
         )}
       </PageHeader>
       {failed ? (
@@ -126,19 +128,41 @@ function DemoFor({
   const reversed = vehicle.routeName.startsWith(DEMO_ROUTE_STOPS[DEMO_ROUTE_STOPS.length - 1].name);
   return (
     <>
-      {vehicles.length > 1 && (
-        <div className="max-w-sm">
-          <Field label={t('Bus', 'बस')}>
-            <Select value={vehicle.id} onChange={(event) => onChoose(event.target.value)}>
-              {vehicles.map((one) => (
-                <option key={one.id} value={one.id}>
-                  {one.plate} · {one.routeName}
-                </option>
-              ))}
-            </Select>
-          </Field>
+      <section aria-labelledby="pick-bus" className="space-y-3">
+        <h2 id="pick-bus" className="font-display text-lg font-semibold">
+          {t('1. Pick a bus', '१. बस छान्नुहोस्')}
+        </h2>
+        <div role="radiogroup" aria-labelledby="pick-bus" className="flex flex-wrap gap-2">
+          {vehicles.map((one) => {
+            const picked = one.id === vehicle.id;
+            return (
+              <button
+                key={one.id}
+                type="button"
+                role="radio"
+                aria-checked={picked}
+                onClick={() => onChoose(one.id)}
+                className={cn(
+                  'flex min-h-11 items-center gap-3 rounded-xl border px-4 py-2 text-left transition-colors',
+                  picked ? 'border-primary bg-accent' : 'bg-card hover:bg-secondary',
+                )}
+              >
+                <Bus className={cn('size-5 shrink-0', picked ? 'text-primary' : 'text-muted-foreground')} />
+                <span>
+                  <span className="block font-mono text-sm font-medium">{one.plate}</span>
+                  <span className="block text-xs text-muted-foreground">{one.routeName}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
-      )}
+      </section>
+      <h2 className="font-display text-lg font-semibold">
+        {t(
+          `2. Drag ${vehicle.plate} on the map, and tap cards on and off`,
+          `२. ${vehicle.plate} लाई नक्सामा तान्नुहोस्, र कार्ड ट्याप अन र अफ गर्नुहोस्`,
+        )}
+      </h2>
       <RideDemo
         key={vehicle.id}
         plate={vehicle.plate}

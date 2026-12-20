@@ -276,6 +276,12 @@ export function Home() {
         </div>
         <div id="demo" className="relative mt-20 scroll-mt-24 sm:mt-28">
           <RideDemo plate={ne ? 'बा ० ख २००१' : 'Ba 0 Kha 2001'} ownerPercent={OWNER_PERCENT} />
+          <p className="mt-4 text-center text-sm text-muted-foreground">
+            {ne ? 'बस मालिक हो? ' : 'Own a bus? '}
+            <Link to="/owner/demo" className="font-medium text-foreground underline underline-offset-4">
+              {ne ? 'साइन इन गरेर आफ्नै बस सार्नुहोस्' : 'Sign in and move your own buses'}
+            </Link>
+          </p>
         </div>
       </section>
 

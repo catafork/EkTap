@@ -21,6 +21,12 @@ export function OwnerArea() {
       tab: t('Overview', 'सारांश'),
     },
     {
+      path: '/owner/demo',
+      label: t('Move a bus', 'बस सार्नुहोस्'),
+      icon: MapPinned,
+      tab: t('Map', 'नक्सा'),
+    },
+    {
       path: '/owner/trips',
       label: t('Trips', 'यात्राहरू'),
       icon: RouteIcon,
@@ -31,11 +37,9 @@ export function OwnerArea() {
       path: '/owner/drivers',
       label: t('Drivers & phones', 'चालक र फोन'),
       icon: Users,
-      tab: t('Drivers', 'चालक'),
     },
     { path: '/owner/split', label: t('Split & lease', 'बाँडफाँट र ठेक्का'), icon: Percent },
     { path: '/owner/payouts', label: t('Payouts', 'भुक्तानी'), icon: Banknote },
-    { path: '/owner/demo', label: t('Live demo', 'प्रत्यक्ष नमुना'), icon: MapPinned },
   ];
   return (
     <Routes>
