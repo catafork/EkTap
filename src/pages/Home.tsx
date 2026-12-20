@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { Download } from 'lucide-react';
 import {
   discountedFarePaisa,
   KATHMANDU_VALLEY_DIESEL_PETROL,
   TIER_DISCOUNT_PERCENT,
 } from '../../shared/fares';
 import { splitFare } from '../../shared/split';
+import { PASSENGER_APP_DOWNLOAD_URL, PASSENGER_APP_VERSION } from '@/appDownload';
 import { useAccount } from '@/auth/useRole';
 import { Button } from '@/components/Button';
 import { HOME } from '@/components/PublicLayout';
@@ -169,6 +171,19 @@ export function Home() {
               <Button asChild size="xl" variant="secondary">
                 <Link to="/reader">{ne ? 'म बस चालक हुँ' : 'I drive a bus'}</Link>
               </Button>
+            </div>
+            <div>
+              <Button asChild size="xl" variant="outline">
+                <a href={PASSENGER_APP_DOWNLOAD_URL}>
+                  <Download />
+                  {ne ? 'EkTap एप डाउनलोड गर्नुहोस्' : 'Download the EkTap app'}
+                </a>
+              </Button>
+              <p className="mt-2 text-sm text-muted-foreground">
+                {ne
+                  ? `संस्करण ${formatNumber(PASSENGER_APP_VERSION.slice(1), lang)}। एन्ड्रोइड ८ वा नयाँ।`
+                  : `Version ${PASSENGER_APP_VERSION.slice(1)}. Android 8 or newer.`}
+              </p>
             </div>
           </div>
         </div>
