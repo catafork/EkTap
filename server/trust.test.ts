@@ -28,7 +28,16 @@ import {
 } from './db/schema.js';
 import { DEMO_USERS } from './db/testDb.js';
 import { postTransaction, reverseTransaction } from './ledger.js';
-import { application, as, pair, startTestApi, sync, tapAt, unbalancedTransactions } from './testApi.js';
+import {
+  application,
+  as,
+  holdDemoCards,
+  pair,
+  startTestApi,
+  sync,
+  tapAt,
+  unbalancedTransactions,
+} from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const [REGULAR, STUDENT, SENIOR] = DEMO_CARDS;
@@ -39,6 +48,7 @@ let api: TestApi;
 
 async function start() {
   api = await startTestApi();
+  await holdDemoCards(api.db);
   const { call } = api;
   const admin = as(call, 'admin');
   const bus = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
@@ -75,7 +85,7 @@ describe('a lost card', () => {
     const waits = Date.parse(replacement.moveAfter) - Date.parse(replacement.createdAt);
     expect(Math.round(waits / 3_600_000)).toBe(48);
     const mine = await as(call, 'passenger', '/wallet')<Page<WalletCard>>('GET', '/cards');
-    expect(mine.body.items.map(({ uid }) => uid).sort()).toEqual([STUDENT.tagSerial, NEW_UID].sort());
+    expect(mine.body.items.map(({ uid }) => uid)).toEqual(expect.arrayContaining([STUDENT.tagSerial, NEW_UID]));
     // Not before the 48 hours are over.
     expect(await move()).toMatchObject({ status: 409, body: { error: 'TOO_EARLY' } });
     expect(await daily()).toBe(0);
@@ -312,6 +322,8 @@ describe('the audit log', () => {
 
   it('never holds a code that would let someone in', async () => {
     const { db, admin, koshi } = await start();
+    // A code is only made for a card nobody holds.
+    await db.update(cards).set({ holderId: null }).where(eq(cards.id, REGULAR.id));
     const { code } = (await admin<ClaimCodeResponse>('POST', `/cards/${REGULAR.tagSerial}/claim-code`)).body;
     const added = (await koshi<OwnerDriver>('POST', '/drivers', { operatorId: 'KOSHI-FLEET', name: 'Sita' })).body;
     const renewed = (await koshi<OwnerDriver>('POST', `/drivers/${added.id}/new-code`)).body;

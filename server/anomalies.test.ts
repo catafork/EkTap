@@ -4,7 +4,16 @@ import type { AdminCard, Anomaly, AnomalyKind, Page, TapEvent } from '../shared/
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
 import { anomalies, auditLog, cards, devices, ledgerEntries, readerEvents } from './db/schema.js';
 import { postTransaction } from './ledger.js';
-import { as, balance, pair, startTestApi, sync, tapAt } from './testApi.js';
+import {
+  as,
+  balance,
+  holdCards,
+  holdDemoCards,
+  pair,
+  startTestApi,
+  sync,
+  tapAt,
+} from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const [REGULAR, STUDENT] = DEMO_CARDS;
@@ -16,6 +25,7 @@ let api: TestApi;
 /** Two phones that were paired a week ago, the second in another city when asked. */
 async function start() {
   api = await startTestApi();
+  await holdDemoCards(api.db);
   const { db, call } = api;
   const bus = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
   const tempo = await pair(call, 'DEMO-TEMPO-1', DEMO_TEMPO_PAIRING_CODE);
@@ -167,6 +177,7 @@ describe('the rules', () => {
     for (const uid of riders) {
       await admin('POST', '/cards', { uid, tier: 'REGULAR', openingBalancePaisa: 50_000 });
     }
+    await holdCards(db, riders);
     const run = (number: number, count: number) =>
       sync(
         call,

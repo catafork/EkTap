@@ -23,7 +23,19 @@ import {
 } from './db/schema.js';
 import { driverPayablePaisa, postTransaction } from './ledger.js';
 import { closeForgottenTrips } from './reader.js';
-import { as, balance, driverIdOf, earned, pair, startTestApi, sync, tapAt, unbalancedTransactions } from './testApi.js';
+import {
+  as,
+  balance,
+  driverIdOf,
+  earned,
+  holdCards,
+  holdDemoCards,
+  pair,
+  startTestApi,
+  sync,
+  tapAt,
+  unbalancedTransactions,
+} from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const [REGULAR, STUDENT, , BLOCKED] = DEMO_CARDS;
@@ -33,6 +45,7 @@ let api: TestApi;
 /** The real app on a fresh database. */
 async function start() {
   api = await startTestApi();
+  await holdDemoCards(api.db);
   return api;
 }
 
@@ -110,6 +123,21 @@ describe('state and cards', () => {
     expect(card.passengerName).toBeNull();
     expect((await call('/sync/card/FFFF', { token })).status).toBe(404);
   });
+
+  it('takes no ride on a card nobody holds, and lets one already on board get off', async () => {
+    const { db, call } = await start();
+    const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    const uid = '04AB000000000009';
+    await as(call, 'admin')('POST', '/cards', { uid, tier: 'REGULAR', openingBalancePaisa: 10_000 });
+    expect((await call(`/sync/card/${uid}`, { token })).status).toBe(404);
+    expect((await sync(call, token, [tap('ON', uid, 0)])).results[0].status).toBe('unknown_card');
+
+    await holdCards(db, [uid]);
+    expect((await sync(call, token, [tap('ON', uid, 0)])).results[0].status).toBe('accepted');
+    await db.update(cards).set({ holderId: null }).where(eq(cards.tagSerial, uid));
+    expect((await sync(call, token, [tap('OFF', uid, 3)])).results[0]).toMatchObject({ status: 'accepted', serverFare: 2400 });
+    expect((await sync(call, token, [tap('ON', uid, 3)])).results[0].status).toBe('unknown_card');
+  });
 });
 
 describe('canOwe', () => {
@@ -121,6 +149,7 @@ describe('canOwe', () => {
     const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
     const admin = as(call, 'admin');
     await admin('POST', '/cards', { uid: NEW_UID, tier: 'REGULAR', openingBalancePaisa: 0 });
+    await holdCards(db, [NEW_UID]);
     const state = async (since = '') =>
       (await (await call(`/sync/state?since=${since}`, { token })).json()) as StateResponse;
     /** What both routes say about a card. They must always agree. */
@@ -559,6 +588,15 @@ describe('state since the last sync', () => {
     expect((await changed(since)).sort()).toEqual(
       [REGULAR.tagSerial, STUDENT.tagSerial, BLOCKED.tagSerial].sort(),
     );
+  });
+
+  it('sends a card that was unlinked, so the phone forgets it', async () => {
+    const { db, call, token, changed } = await startQuiet();
+    const since = new Date();
+    await db.update(cards).set({ holderId: null }).where(eq(cards.id, REGULAR.id));
+    expect(await changed(since)).toEqual([REGULAR.tagSerial]);
+    const state = (await (await call(`/sync/state?since=${since.toISOString()}`, { token })).json()) as StateResponse;
+    expect(state.cards[0]).toMatchObject({ uid: REGULAR.tagSerial, linked: false });
   });
 
   it('looks back one extra minute', async () => {

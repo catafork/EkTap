@@ -4,7 +4,14 @@ import type { AdminCard, Page, PhoneCard, StateResponse, UnknownCard } from '../
 import { runCardCommand } from './cardCommands.js';
 import { DEMO_CARDS, DEMO_PAIRING_CODE } from './db/demoData.js';
 import { cards, ledgerTransactions, unknownCards } from './db/schema.js';
-import { as, pair, startTestApi, unbalancedTransactions } from './testApi.js';
+import {
+  as,
+  holdCards,
+  holdDemoCards,
+  pair,
+  startTestApi,
+  unbalancedTransactions,
+} from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const UID = '04A22B1C5D8001';
@@ -14,6 +21,7 @@ let api: TestApi;
 
 async function start() {
   api = await startTestApi();
+  await holdDemoCards(api.db);
   return { ...api, admin: as(api.call, 'admin', '/admin/cards') };
 }
 
@@ -48,8 +56,11 @@ describe('registering a card', () => {
       },
     });
     const { token } = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
+    // A phone knows it only once a passenger links it.
+    expect((await call(`/sync/card/${UID}`, { token })).status).toBe(404);
+    await holdCards(api.db, [UID]);
     const seen = (await (await call(`/sync/card/${UID}`, { token })).json()) as PhoneCard;
-    expect(seen).toMatchObject({ uid: UID, passengerType: 'student', balancePaisa: 10_000 });
+    expect(seen).toMatchObject({ uid: UID, passengerType: 'student', balancePaisa: 10_000, linked: true });
   });
 
   it('keeps the tier for a year when no expiry is given, and allows an empty card', async () => {
@@ -213,6 +224,7 @@ describe('unknown cards', () => {
     expect(await listed()).toEqual([['04A22B1C', 2], ['08FFEE11', 1]]);
 
     await admin('POST', '', { ...NEW_CARD, uid: '04A22B1C' });
+    await holdCards(db, ['04A22B1C']);
     expect(await ask('04A22B1C')).toBe(200);
     expect(await listed()).toEqual([['08FFEE11', 1]]);
     expect(await db.$count(unknownCards)).toBe(2);

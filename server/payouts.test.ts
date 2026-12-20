@@ -23,6 +23,7 @@ import {
   CRON_SECRET,
   driverIdOf,
   earned,
+  holdDemoCards,
   pair,
   startTestApi,
   sync,
@@ -47,6 +48,7 @@ let api: TestApi | undefined;
 
 async function start(send: SendTransfer = simulatedTransfer) {
   api = await startTestApi({}, send);
+  await holdDemoCards(api.db);
   const { db, call } = api;
   const bus = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
   let runs = 0;

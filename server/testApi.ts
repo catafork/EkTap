@@ -2,12 +2,13 @@
 
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { PairDeviceResponse, SyncEventsResponse, TapEvent, TapType } from '../shared/api.js';
 import { createApp } from './app.js';
 import type { VerifyToken } from './auth.js';
 import type { Db } from './db/client.js';
-import { devices, drivers, ledgerEntries } from './db/schema.js';
+import { DEMO_CARDS } from './db/demoData.js';
+import { cards, devices, drivers, ledgerEntries } from './db/schema.js';
 import { createTestDb, DEMO_USERS } from './db/testDb.js';
 import { driverPayablePaisa } from './ledger.js';
 import type { PaymentProviders } from './payments.js';
@@ -85,6 +86,15 @@ export async function startTestApi(
 }
 
 export type TestApi = Awaited<ReturnType<typeof startTestApi>>;
+
+/** The demo passenger holds these cards, as a phone takes rides only on a linked card. */
+export async function holdCards(db: Db, tagSerials: string[]): Promise<void> {
+  await db.update(cards).set({ holderId: DEMO_USERS.passenger }).where(inArray(cards.tagSerial, tagSerials));
+}
+
+export function holdDemoCards(db: Db): Promise<void> {
+  return holdCards(db, DEMO_CARDS.map((card) => card.tagSerial));
+}
 
 /** A whole application for a student fare, with the smallest file that passes for a JPEG. */
 export function application(cardUid: string) {

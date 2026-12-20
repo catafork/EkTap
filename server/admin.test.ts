@@ -12,7 +12,16 @@ import type {
 import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/demoData.js';
 import { fareTables, operators, profiles, trips } from './db/schema.js';
 import { DEMO_USERS } from './db/testDb.js';
-import { as, earned, pair, startTestApi, sync, tapAt, unbalancedTransactions } from './testApi.js';
+import {
+  as,
+  earned,
+  holdDemoCards,
+  pair,
+  startTestApi,
+  sync,
+  tapAt,
+  unbalancedTransactions,
+} from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const REGION = 'KATHMANDU_VALLEY';
@@ -23,6 +32,7 @@ let api: TestApi;
 
 async function start() {
   api = await startTestApi();
+  await holdDemoCards(api.db);
   return { ...api, admin: as(api.call, 'admin') };
 }
 

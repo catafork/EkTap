@@ -173,6 +173,7 @@ async function phoneCards(db: Db, where: SQL | undefined, now: Date): Promise<Ph
     balancePaisa,
     canOwe,
     blocked: card.status === 'BLOCKED',
+    linked: card.holderId !== null,
     updatedAt: card.updatedAt.toISOString(),
   }));
 }
@@ -420,7 +421,8 @@ export async function applyEvent(
     .from(cards)
     .where(eq(cards.tagSerial, e.cardUid))
     .for('no key update');
-  if (card === undefined) {
+  // A ride starts only on a card linked to an account. One already on board may still get off.
+  if (card === undefined || (card.holderId === null && e.type === 'ON')) {
     await db.insert(readerEvents).values({ ...stored, status: 'UNKNOWN_CARD' });
     return { result: { clientId: e.clientId, status: 'unknown_card' }, staleClosed: 0 };
   }
@@ -623,6 +625,9 @@ export function readerRouter(db: Db): Router {
     }
     const uid = normaliseCardId(String(req.params.uid));
     const [card] = isCardId(uid) ? await phoneCards(db, eq(cards.tagSerial, uid), new Date()) : [];
+    if (card?.linked === false) {
+      throw new ApiProblem('UNKNOWN_CARD', 'This card is not linked to an account.');
+    }
     if (card === undefined) {
       // The app sends no tap for a card like this, so this is the only trace of it.
       if (isCardId(uid)) await saveUnknownCard(db, uid);
