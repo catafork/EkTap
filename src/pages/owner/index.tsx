@@ -1,9 +1,10 @@
-import { Banknote, Bus, LayoutDashboard, Percent, Route as RouteIcon, Users } from 'lucide-react';
+import { Banknote, Bus, LayoutDashboard, MapPinned, Percent, Route as RouteIcon, Users } from 'lucide-react';
 import { Route, Routes } from 'react-router';
 import { AreaLayout } from '@/components/AreaLayout';
 import { NotFound } from '@/components/kit';
 import { PayoutList, PayoutStatement } from '@/components/Payouts';
 import { useLocale } from '@/i18n/lang';
+import { Demo } from './Demo';
 import { Drivers } from './Drivers';
 import { Overview } from './Overview';
 import { Split } from './Split';
@@ -34,6 +35,7 @@ export function OwnerArea() {
     },
     { path: '/owner/split', label: t('Split & lease', 'बाँडफाँट र ठेक्का'), icon: Percent },
     { path: '/owner/payouts', label: t('Payouts', 'भुक्तानी'), icon: Banknote },
+    { path: '/owner/demo', label: t('Live demo', 'प्रत्यक्ष नमुना'), icon: MapPinned },
   ];
   return (
     <Routes>
@@ -45,6 +47,7 @@ export function OwnerArea() {
         <Route path="split" element={<Split />} />
         <Route path="payouts" element={<PayoutList area="owner" />} />
         <Route path="payouts/:id" element={<PayoutStatement area="owner" />} />
+        <Route path="demo" element={<Demo />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>

@@ -339,3 +339,77 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* The ride demo's map: the bus to drag, and stop names in the site's own type. */
+.ride-demo-bus {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  box-shadow:
+    0 0 0 3px var(--card),
+    0 6px 16px rgb(0 0 0 / 0.25);
+  cursor: grab;
+}
+.leaflet-dragging .ride-demo-bus {
+  cursor: grabbing;
+}
+.ride-demo-map .leaflet-tooltip.ride-demo-stop {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 2px 8px;
+  box-shadow: none;
+}
+.ride-demo-map .leaflet-tooltip-top.ride-demo-stop::before {
+  border-top-color: var(--border);
+}
+.ride-demo-map .leaflet-control-attribution {
+  background: color-mix(in srgb, var(--card) 85%, transparent);
+  color: var(--muted-foreground);
+  font-size: 10px;
+}
+.ride-demo-map .leaflet-control-attribution a {
+  color: inherit;
+}
+.ride-demo-map .leaflet-bar a {
+  background: var(--card);
+  color: var(--foreground);
+  border-color: var(--border);
+}
+
+/* The landing page's valley: first light by day, moonlight by night. */
+.scene {
+  --scene-sky-top: #cfe3dc;
+  --scene-sky-low: #f0f1f1;
+  --scene-sun: #fbe7c2;
+  --scene-peak: #b9c6c3;
+  --scene-snow: #f7f9f8;
+  --scene-hill-far: #9fb8ad;
+  --scene-hill-near: #6f9584;
+  --scene-road: #e9ecea;
+}
+:root[data-theme='dark'] .scene {
+  --scene-sky-top: #0b1714;
+  --scene-sky-low: #121413;
+  --scene-sun: #2a3a35;
+  --scene-peak: #26322f;
+  --scene-snow: #4a5a56;
+  --scene-hill-far: #1b2724;
+  --scene-hill-near: #16201d;
+  --scene-road: #2a302e;
+}
+/* The street map is drawn light; at night it is turned dark and kept grey. */
+.ride-demo-map .leaflet-tile-pane {
+  filter: grayscale(0.55) contrast(0.95);
+}
+:root[data-theme='dark'] .ride-demo-map .leaflet-tile-pane {
+  filter: invert(1) hue-rotate(180deg) grayscale(0.6) brightness(0.85) contrast(0.9);
+}

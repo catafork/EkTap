@@ -24,19 +24,20 @@ export function PublicLayout() {
   const { lang, t } = useLocale();
   return (
     <>
-      <header className="bar-glass sticky top-0 z-40">
-        <div className="mx-auto flex h-16 max-w-6xl items-center gap-1.5 px-4 sm:gap-2 sm:px-8">
+      {/* A menu that floats over the page, in a pill. */}
+      <header className="sticky top-0 z-40 px-3 pt-3 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-5xl items-center gap-1.5 rounded-2xl border bg-card/80 pr-2 pl-3 shadow-sm backdrop-blur-xl sm:gap-2 sm:pl-4">
           <Link
             to="/"
             aria-label="EkTap"
-            className="mr-auto flex min-h-11 items-center gap-2.5 font-display text-xl font-bold"
+            className="mr-auto flex min-h-11 items-center gap-2.5 font-display text-xl font-semibold"
           >
             <Logo className="size-8" />
             <span className="max-[25rem]:hidden">EkTap</span>
           </Link>
           <NavLink
             to="/reader"
-            className="flex h-11 items-center rounded-xl px-4 text-sm font-semibold hover:bg-secondary max-sm:hidden"
+            className="flex h-10 items-center rounded-xl px-3.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground max-sm:hidden"
           >
             {t('For drivers', 'चालकका लागि')}
           </NavLink>
