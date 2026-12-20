@@ -1,11 +1,14 @@
 package np.ektap.customer
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private val dateTime = DateTimeFormatter.ofPattern("d MMM, h:mm a", Locale.ENGLISH)
+private val time = DateTimeFormatter.ofPattern("h:mm a", Locale.ENGLISH)
+private val day = DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)
+private val dayWithYear = DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH)
 
 /** Paisa to "Rs 1,234.50" (or "Rs 200" for whole rupees). Money stays in paisa until this point. */
 fun rupees(paisa: Long): String {
@@ -25,7 +28,18 @@ private fun indianGrouping(rupees: Long): String {
 /** "04DE000000000001" to "04DE 0000 0000 0001". */
 fun cardNumber(number: String): String = number.chunked(4).joinToString(" ")
 
-fun whenText(iso: String): String = dateTime.format(Instant.parse(iso).atZone(ZoneId.systemDefault()))
+fun timeText(iso: String): String = time.format(Instant.parse(iso).atZone(ZoneId.systemDefault()))
+
+/** The day a server timestamp falls on, as an activity heading: "Today", "Yesterday", "12 Dec", "3 Jan 2025". */
+fun dayText(iso: String, today: LocalDate = LocalDate.now(), zone: ZoneId = ZoneId.systemDefault()): String {
+    val date = Instant.parse(iso).atZone(zone).toLocalDate()
+    return when {
+        date == today -> "Today"
+        date == today.minusDays(1) -> "Yesterday"
+        date.year == today.year -> day.format(date)
+        else -> dayWithYear.format(date)
+    }
+}
 
 fun tierName(tier: String): String = when (tier) {
     "STUDENT" -> "Student"
