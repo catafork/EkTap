@@ -20,7 +20,7 @@ import {
   trips,
   vehicles,
 } from './db/schema.js';
-import { as, pair, startTestApi, sync, tapAt } from './testApi.js';
+import { as, holdDemoCards, pair, startTestApi, sync, tapAt } from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const KOSHI = 'KOSHI-FLEET';
@@ -31,6 +31,7 @@ let api: TestApi | undefined;
 
 async function start() {
   api = await startTestApi();
+  await holdDemoCards(api.db);
   return { ...api, koshi: as(api.call, 'koshiOwner'), tempo: as(api.call, 'tempoOwner') };
 }
 

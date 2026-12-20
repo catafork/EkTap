@@ -220,6 +220,7 @@ Everything a phone needs to take fares offline.
       "balancePaisa": 20000,
       "canOwe": true,
       "blocked": false,
+      "linked": true,
       "updatedAt": "2026-12-19T09:58:12.000Z"
     }
   ]
@@ -234,6 +235,10 @@ holds the fare, or every new card is a free ride.
 
 The phone has to hold to this, as it works without internet. The server never
 refuses a ride in `POST /api/sync/events` for it: that ride already happened.
+
+`linked` says whether a passenger has linked the card to their account. A phone
+takes no ride on a card that is not: it treats it like an unknown card and drops
+its copy. A card is sent again when it is linked or unlinked.
 
 A card is sent again when its first top-up makes `canOwe` `true`. A phone that
 first synced with an older app has cards without `canOwe`. Sync once without
@@ -250,9 +255,9 @@ first synced with an older app has cards without `canOwe`. Sync once without
 
 ### GET /api/sync/card/:uid
 
-One card, for a card the phone has not seen before. When the card is not
-registered its id is saved, and an admin finds it with
-`GET /api/admin/cards/unknown`.
+One card, for a card the phone has not seen before. A card that is not linked to
+an account is 404 `UNKNOWN_CARD` too. When the card is not registered at all its
+id is saved, and an admin finds it with `GET /api/admin/cards/unknown`.
 
 - **Role:** paired phone
 - **Input:** the card id in the path
@@ -273,6 +278,7 @@ those 24 hours it may still have taps to upload.
   "balancePaisa": 20000,
   "canOwe": true,
   "blocked": false,
+  "linked": true,
   "updatedAt": "2026-12-19T09:58:12.000Z"
 }
 ```
@@ -296,7 +302,7 @@ are accepted and marked for review. Later ones are `rejected`.
 | `status` | Meaning |
 | --- | --- |
 | `accepted` | Applied. A tap out has `serverFare`, what the card was really charged. |
-| `unknown_card` | No such card. Nothing charged. |
+| `unknown_card` | No such card, or a tap in on a card not linked to an account. Nothing charged. A card that is unlinked while on board still taps out and pays. |
 | `no_open_trip` | A tap out with no trip to close. Nothing charged. |
 | `rejected` | Unusable. Saved for a person to look at. Do not send it again. |
 

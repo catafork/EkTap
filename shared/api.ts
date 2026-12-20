@@ -136,6 +136,11 @@ export type PhoneCard = {
    */
   canOwe: boolean;
   blocked: boolean;
+  /**
+   * Whether the card is linked to a passenger's account. A phone takes no ride on a
+   * card that is not, and forgets one that comes to it unlinked.
+   */
+  linked: boolean;
   updatedAt: string;
 };
 

@@ -15,7 +15,7 @@ import { DEMO_CARDS, DEMO_PAIRING_CODE, DEMO_TEMPO_PAIRING_CODE } from './db/dem
 import { devices, ledgerEntries, ledgerTransactions, trips } from './db/schema.js';
 import { postTransaction, reverseTransaction } from './ledger.js';
 import { closeForgottenTrips } from './reader.js';
-import { as, driverIdOf, pair, startTestApi, sync, tapAt } from './testApi.js';
+import { as, driverIdOf, holdDemoCards, pair, startTestApi, sync, tapAt } from './testApi.js';
 import type { TestApi } from './testApi.js';
 
 const [REGULAR, STUDENT] = DEMO_CARDS;
@@ -25,6 +25,7 @@ let api: TestApi;
 
 async function start() {
   api = await startTestApi();
+  await holdDemoCards(api.db);
   const { call } = api;
   const bus = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
   const tempo = await pair(call, 'DEMO-TEMPO-1', DEMO_TEMPO_PAIRING_CODE);

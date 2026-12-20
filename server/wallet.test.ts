@@ -263,11 +263,11 @@ describe('the passenger app', () => {
 
     const register = (uid: string) =>
       admin('POST', '/cards', { uid, tier: 'REGULAR', openingBalancePaisa: 0 });
-    // A ride, without any money yet.
+    // A card nobody holds takes no ride, so it is still new.
     await register('04AB000000000001');
     const bus = await pair(call, 'DEMO-BUS-1', DEMO_PAIRING_CODE);
-    await sync(call, bus.token, [tapAt(new Date(), 'ON', '04AB000000000001', 0)]);
-    expect((await link(other, '04AB000000000001')).body).toMatchObject({ error: 'CARD_TAKEN' });
+    const { results } = await sync(call, bus.token, [tapAt(new Date(), 'ON', '04AB000000000001', 0)]);
+    expect(results.map((result) => result.status)).toEqual(['unknown_card']);
     // A code was made for someone, and a lost card's balance is on its way.
     await register('04AB000000000002');
     await admin('POST', '/cards/04AB000000000002/claim-code');
