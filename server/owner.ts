@@ -15,6 +15,7 @@ import type {
   AddSplitRuleRequest,
   AddVehicleRequest,
   BriefingResponse,
+  DemoPosition,
   EditVehicleRequest,
   LeaseComparisonResponse,
   OwnerDriver,
@@ -26,6 +27,7 @@ import type {
   Page,
   Payout,
   PayoutLine,
+  SetDemoPositionRequest,
   SetLeaseRequest,
   SplitRuleVersion,
   TripRecord,
@@ -34,6 +36,7 @@ import { audited } from './audit.js';
 import { DAILY_LEASE_MAX_PAISA, NAME_MAX_LENGTH, PLATE_MAX_LENGTH } from './config.js';
 import type { Db } from './db/client.js';
 import {
+  demoPositions,
   devices,
   drivers,
   operators,
@@ -46,7 +49,14 @@ import {
 } from './db/schema.js';
 import { ApiProblem, causeOf, UNIQUE_VIOLATION } from './errors.js';
 import { hasId, newCode, newShortId } from './ids.js';
-import { badRequest, readDays, requireOneOf, requireText, requireWholeNumber } from './input.js';
+import {
+  badRequest,
+  readDays,
+  requireNumber,
+  requireOneOf,
+  requireText,
+  requireWholeNumber,
+} from './input.js';
 import type { Unchecked } from './input.js';
 import { afterId, afterNewest, idOrder, newestFirst, readPage, toPage } from './paging.js';
 import {
@@ -63,6 +73,9 @@ function plateTaken(plate: string): ApiProblem {
   return new ApiProblem('PLATE_TAKEN', `You already have a vehicle with the plate ${plate}.`);
 }
 
+
+/** Far more than any demo drags; a bad number is refused. */
+const DEMO_ODOMETER_MAX_METRES = 1_000_000;
 export function ownerRouter(db: Db): Router {
   const router = Router();
 
@@ -225,6 +238,26 @@ export function ownerRouter(db: Db): Router {
       const { id } = before;
       await tx.update(vehicles).set({ dailyLeasePaisa }).where(eq(vehicles.id, id));
       return { body: await getVehicle(tx, res, id), target: id, before };
+    }),
+  );
+
+  router.put(
+    '/vehicles/:id/demo-position',
+    audited<DemoPosition>(db, 'vehicle.setDemoPosition', async (tx, req, res) => {
+      const input = (req.body ?? {}) as Unchecked<SetDemoPositionRequest>;
+      const position = {
+        lat: requireNumber(input.lat, 'lat', -90, 90),
+        lng: requireNumber(input.lng, 'lng', -180, 180),
+        odometerMetres: requireWholeNumber(input.odometerMetres, 'odometerMetres', 0, DEMO_ODOMETER_MAX_METRES),
+        updatedAt: new Date(),
+      };
+      const { id } = await getVehicle(tx, res, req.params.id);
+      const [before] = await tx.select().from(demoPositions).where(eq(demoPositions.vehicleId, id));
+      await tx
+        .insert(demoPositions)
+        .values({ vehicleId: id, ...position })
+        .onConflictDoUpdate({ target: demoPositions.vehicleId, set: position });
+      return { body: { ...position, updatedAt: position.updatedAt.toISOString() }, target: id, before };
     }),
   );
 

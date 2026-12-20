@@ -801,6 +801,14 @@ export type OwnerVehicle = {
 /** PUT /api/owner/vehicles/:id/lease. Null takes it away. */
 export type SetLeaseRequest = { dailyLeasePaisa: number | null };
 
+/** PUT /api/owner/vehicles/:id/demo-position: where the bus is on the website's demo map. */
+export type SetDemoPositionRequest = { lat: number; lng: number; odometerMetres: number };
+
+export type DemoPosition = SetDemoPositionRequest & { updatedAt: string };
+
+/** GET /api/sync/demo-position: where the owner last put this phone's bus, if anywhere. */
+export type DemoPositionResponse = { position: DemoPosition | null };
+
 /** GET /api/owner/split-rules, in pages. None is ever changed or deleted. */
 export type SplitRuleVersion = {
   id: string;
