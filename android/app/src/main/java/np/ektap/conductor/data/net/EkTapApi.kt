@@ -82,10 +82,17 @@ interface EkTapApi {
             return a == 127 || a == 10 || (a == 172 && b in 16..31) || (a == 192 && b == 168)
         }
 
-        /** TODO: a placeholder. Fill in this project's own server. Until then it is typed at sign-in. */
-        const val DEFAULT_SERVER = "https://ektap.invalid/api"
+        /** The hosted server, the same one the website at ektap-xi.vercel.app uses. */
+        const val DEFAULT_SERVER = "https://ektap-xi.vercel.app/api"
 
-        /** The default before the server was hosted; it only worked over a USB cable. */
-        const val OLD_LOCAL_DEFAULT = "http://127.0.0.1:3001/api"
+        /**
+         * Servers a phone may remember from before, which this project's taps must not go to:
+         * the USB-cable default, the old placeholder, and rusil-version's separate server.
+         */
+        val OLD_SERVERS = setOf(
+            "http://127.0.0.1:3001/api",
+            "https://ektap.invalid/api",
+            "https://ektap-two.vercel.app/api",
+        )
     }
 }
