@@ -276,7 +276,12 @@ class EkTapRepository(
                 db.meta().put(MetaEntity(KEY_RULES, EkTapApi.json.encodeToString(Rules.serializer(), state.rules)))
                 db.stops().clear()
                 db.stops().upsert(state.route.stops.map { StopEntity(it.id, it.seq, it.name, it.nameNe, it.lat, it.lng, it.kmFromStart) })
-                db.cards().upsert(state.cards.map { it.toEntity() })
+                // A card nobody holds takes no ride, so the phone forgets it, as an unknown card.
+                // A rider already on board keeps theirs until they get off: the server charges that ride.
+                val (linked, unlinked) = state.cards.partition { it.linked }
+                db.cards().upsert(linked.map { it.toEntity() })
+                val onBoard = db.openRides().all().map { it.cardUid }.toSet()
+                db.cards().delete(unlinked.map { it.uid }.filterNot { it in onBoard })
                 db.meta().put(MetaEntity(KEY_SINCE, state.serverTime))
                 db.meta().put(MetaEntity(KEY_LAST_SYNC_AT, System.currentTimeMillis().toString()))
             }

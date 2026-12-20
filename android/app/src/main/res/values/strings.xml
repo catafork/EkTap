@@ -68,7 +68,7 @@
     <string name="discount_pill">%1$s −%2$d%%</string>
     <string name="low_balance_topup">Low balance, please top up</string>
     <string name="not_allowed">Not allowed</string>
-    <string name="reject_unregistered">Card not registered. Register it at a top-up counter first.</string>
+    <string name="reject_unregistered">Unknown card. Link it to an account in the EkTap app first.</string>
     <string name="reject_blocked">Card blocked. Ask the passenger to visit a top-up counter.</string>
     <string name="reject_low_balance">Balance too low (%1$s). Please top up.</string>
     <string name="reject_offline_cap">Too many offline rides today on this card.</string>

@@ -47,6 +47,8 @@ data class CardDto(
     val passengerName: String? = null,
     val balancePaisa: Long,
     val blocked: Boolean,
+    /** Linked to a passenger's account. A server from before this field sends none. */
+    val linked: Boolean = true,
     val updatedAt: String,
 )
 

@@ -16,6 +16,9 @@ interface CardDao {
     @Upsert
     suspend fun upsert(cards: List<CardEntity>)
 
+    @Query("DELETE FROM cards WHERE uid IN (:uids)")
+    suspend fun delete(uids: List<String>)
+
     @Query("DELETE FROM cards")
     suspend fun clear()
 }

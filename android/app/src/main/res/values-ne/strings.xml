@@ -63,7 +63,7 @@
     <string name="discount_pill">%1$s −%2$d%%</string>
     <string name="low_balance_topup">ब्यालेन्स कम छ, कृपया टप अप गर्नुहोस्</string>
     <string name="not_allowed">अनुमति छैन</string>
-    <string name="reject_unregistered">कार्ड दर्ता भएको छैन। पहिले टप-अप काउन्टरमा दर्ता गर्नुहोस्।</string>
+    <string name="reject_unregistered">अज्ञात कार्ड। पहिले EkTap एपमा खातासँग लिङ्क गर्नुहोस्।</string>
     <string name="reject_blocked">कार्ड रोकिएको छ। यात्रुलाई टप-अप काउन्टरमा जान भन्नुहोस्।</string>
     <string name="reject_low_balance">ब्यालेन्स धेरै कम (%1$s)। कृपया टप अप गर्नुहोस्।</string>
     <string name="reject_offline_cap">यो कार्डमा आज धेरै अफलाइन यात्रा भइसके।</string>
