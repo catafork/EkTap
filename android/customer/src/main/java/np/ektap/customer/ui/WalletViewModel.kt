@@ -11,13 +11,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import np.ektap.customer.data.AuthException
+import np.ektap.customer.data.Checkout
+import np.ektap.customer.data.TopUpState
 import np.ektap.customer.data.SignedOutException
 import np.ektap.customer.data.Wallet
 import np.ektap.customer.data.WalletRepository
-import np.ektap.customer.rupees
 import retrofit2.HttpException
 import java.io.IOException
+
+/** A provider's payment page for one top-up. */
+data class PaymentPage(val topUpId: String, val checkout: Checkout)
+
+/** How a top-up went. [provider] is ESEWA, KHALTI or MOCK; [status] PENDING, PAID or FAILED. */
+data class PaymentResult(val provider: String, val amountPaisa: Long, val status: String, val held: Boolean, val balancePaisa: Long?)
 
 /** null email: signed out. [ready] is false until the saved sign-in has been read. */
 data class WalletUi(
@@ -49,12 +57,21 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     private val _linkCard = MutableStateFlow(FormUi())
     val linkCard: StateFlow<FormUi> = _linkCard.asStateFlow()
 
-    private val _topUpBusy = MutableStateFlow(false)
-    val topUpBusy: StateFlow<Boolean> = _topUpBusy.asStateFlow()
+    /** The card the Add money screen is open for; null when it's closed. */
+    private val _topUpCard = MutableStateFlow<String?>(null)
+    val topUpCard: StateFlow<String?> = _topUpCard.asStateFlow()
 
-    /** The card the passenger just tapped, ready for a top-up; null when the sheet is closed. */
-    private val _tapped = MutableStateFlow<String?>(null)
-    val tapped: StateFlow<String?> = _tapped.asStateFlow()
+    /** True while a top-up is being started or checked. */
+    private val _paying = MutableStateFlow(false)
+    val paying: StateFlow<Boolean> = _paying.asStateFlow()
+
+    /** The provider's payment page, open in the app; null when none is. */
+    private val _paymentPage = MutableStateFlow<PaymentPage?>(null)
+    val paymentPage: StateFlow<PaymentPage?> = _paymentPage.asStateFlow()
+
+    /** How the last top-up went, shown until the passenger closes it. */
+    private val _payment = MutableStateFlow<PaymentResult?>(null)
+    val payment: StateFlow<PaymentResult?> = _payment.asStateFlow()
 
     private val _tapBusy = MutableStateFlow(false)
     val tapBusy: StateFlow<Boolean> = _tapBusy.asStateFlow()
@@ -164,7 +181,7 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
         if (_ui.value.email == null || _tapBusy.value) return@launch
         val known = _ui.value.wallet?.cards?.firstOrNull { it.number == number }
         if (known != null) {
-            _tapped.value = known.id
+            _topUpCard.value = known.id
             return@launch
         }
         _tapBusy.value = true
@@ -172,7 +189,7 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
             val linked = repo.linkCard(number)
             refresh().join()
             _messages.emit(linkedMessage(linked.replacedOldCard))
-            _tapped.value = linked.id
+            _topUpCard.value = linked.id
         } catch (e: Exception) {
             _messages.emit(message(e))
         } finally {
@@ -184,31 +201,76 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
     private fun linkedMessage(replacedOldCard: Boolean) =
         if (replacedOldCard) "New card linked. Your old card is off this account." else "Card linked to your account"
 
-    fun closeTapped() {
-        _tapped.value = null
+    fun openTopUp(cardId: String) {
+        _topUpCard.value = cardId
+    }
+
+    fun closeTopUp() {
+        _topUpCard.value = null
     }
 
     fun clearLinkCardError() = _linkCard.update { FormUi() }
 
-    fun topUp(cardId: String, amountPaisa: Long, onDone: () -> Unit = {}) = viewModelScope.launch {
-        if (_topUpBusy.value) return@launch
-        _topUpBusy.value = true
+    /** Starts a top-up with [provider] and opens its payment page in the app. */
+    fun pay(cardId: String, amountPaisa: Long, provider: String) = viewModelScope.launch {
+        if (_paying.value) return@launch
+        _paying.value = true
+        try {
+            val started = repo.startTopUp(cardId, amountPaisa, provider)
+            _paymentPage.value = PaymentPage(started.topUp.id, started.checkout)
+        } catch (e: Exception) {
+            _messages.emit(message(e))
+        } finally {
+            _paying.value = false
+        }
+    }
+
+    /**
+     * The payment page is done: [returned] when the provider sent the passenger back, false
+     * when they closed it. Asks the server how it went, waiting a little for the provider to
+     * confirm after a return. A closed page that wasn't paid just closes.
+     */
+    fun paymentPageDone(returned: Boolean) {
+        val page = _paymentPage.value ?: return
+        _paymentPage.value = null
+        viewModelScope.launch {
+            _paying.value = true
+            var last: TopUpState? = null
+            for (i in 0 until if (returned) CHECKS else 1) {
+                if (i > 0) delay(CHECK_EVERY_MS)
+                last = runCatching { repo.checkTopUp(page.topUpId) }.getOrNull() ?: last
+                if (last != null && last.status != "PENDING") break
+            }
+            _paying.value = false
+            val result = last ?: return@launch
+            if (!returned && result.status != "PAID") return@launch
+            if (result.status == "PAID") {
+                _topUpCard.value = null
+                refresh().join()
+            }
+            val balance = _ui.value.wallet?.cards?.firstOrNull()?.balancePaisa
+            _payment.value = PaymentResult(result.provider, result.amountPaisa, result.status, result.held, balance)
+        }
+    }
+
+    /** Demo money, on a server in demo mode: added at once, with no payment behind it. */
+    fun addDemoMoney(cardId: String, amountPaisa: Long) = viewModelScope.launch {
+        if (_paying.value) return@launch
+        _paying.value = true
         try {
             val balance = repo.topUp(cardId, amountPaisa)
-            // Show the new balance at once, then load the history with it.
-            _ui.update { ui ->
-                ui.copy(wallet = ui.wallet?.let { w ->
-                    w.copy(cards = w.cards.map { if (it.id == cardId) it.copy(balancePaisa = balance) else it })
-                })
-            }
-            _messages.emit("Added ${rupees(amountPaisa)}. Balance ${rupees(balance)}")
-            onDone()
+            _topUpCard.value = null
+            _payment.value = PaymentResult("MOCK", amountPaisa, "PAID", held = false, balancePaisa = balance)
             refresh()
         } catch (e: Exception) {
             _messages.emit(message(e))
         } finally {
-            _topUpBusy.value = false
+            _paying.value = false
         }
+    }
+
+    fun closePayment() {
+        _payment.value = null
     }
 
     private fun message(e: Exception): String = when (e) {
@@ -229,10 +291,17 @@ class WalletViewModel(app: Application) : AndroidViewModel(app) {
             "BAD_CARD_NUMBER" -> "That doesn't look like a card number."
             "CARD_TAKEN" -> "This card is linked to another account."
             "CARD_BLOCKED" -> "This card is blocked. Ask EkTap for help."
-            "BAD_TOP_UP" -> "Choose an amount from Rs 10 to Rs 5,000."
-            "NOT_YOUR_CARD" -> "That card isn't linked to your account."
+            "BAD_REQUEST", "INVALID_AMOUNT" -> "Choose a whole amount in rupees."
+            "BALANCE_CAP_EXCEEDED" -> "That would put more on your card than it can hold."
+            "UNKNOWN_CARD" -> "That card isn't linked to your account."
+            "PROVIDER_NOT_AVAILABLE" -> "That way to pay is switched off right now."
+            "PROVIDER_UNREACHABLE" -> "The wallet isn't answering. Try again in a minute."
             else -> "Something went wrong. Try again."
         }
         else -> "Something went wrong. Try again."
     }
 }
+
+/** About 20 seconds for the provider to confirm. */
+private const val CHECKS = 10
+private const val CHECK_EVERY_MS = 2_000L

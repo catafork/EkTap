@@ -68,6 +68,11 @@ class WalletRepository(context: Context) {
     suspend fun topUp(cardId: String, amountPaisa: Long, requestId: String = UUID.randomUUID().toString()): Long =
         signedIn { api.topUp(it, TopUpRequest(cardId, amountPaisa, requestId)) }.balancePaisa
 
+    suspend fun startTopUp(cardUid: String, amountPaisa: Long, provider: String): StartedTopUp =
+        signedIn { api.startTopUp(it, StartTopUpRequest(cardUid, amountPaisa, provider)) }
+
+    suspend fun checkTopUp(id: String): TopUpState = signedIn { api.checkTopUp(it, id) }
+
     /** Calls with the access token; on 401 refreshes it once and calls again. */
     private suspend fun <T> signedIn(call: suspend (String) -> T): T {
         val session = store.current() ?: throw SignedOutException()
