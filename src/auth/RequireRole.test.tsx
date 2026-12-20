@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RequireRole } from './RequireRole';
 import { fetchRole } from './supabase';
@@ -53,6 +53,24 @@ describe('RequireRole', () => {
   it('sends a signed-out visitor to the login page', async () => {
     vi.mocked(fetchRole).mockResolvedValue(null);
     expect(await openOwnerPage()).toBe('login page');
+  });
+
+  it('comes back to the same page after signing in', async () => {
+    vi.mocked(fetchRole).mockResolvedValue(null);
+    function LoginPage() {
+      return `login ${useLocation().search}`;
+    }
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={['/wallet/link?card=04AB&from=app']}>
+          <Routes>
+            <Route path="/wallet/link" element={<RequireRole role="PASSENGER">link page</RequireRole>} />
+            <Route path="/login" element={<LoginPage />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+    });
+    expect(container.textContent).toBe(`login ?next=${encodeURIComponent('/wallet/link?card=04AB&from=app')}`);
   });
 
   it('stays closed when the role cannot be loaded', async () => {

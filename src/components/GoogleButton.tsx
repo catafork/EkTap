@@ -23,7 +23,8 @@ export function GoogleButton({ onError }: { onError: (message: string) => void }
   async function start() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: `${window.location.origin}/login` },
+      // Keeps ?next=, so Google sign-in also goes on to the page that asked for it.
+      options: { redirectTo: `${window.location.origin}/login${window.location.search}` },
     });
     if (error) {
       onError(

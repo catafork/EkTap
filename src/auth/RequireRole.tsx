@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, Navigate, useNavigate } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router';
 import type { Role } from '../../shared/roles';
 import { Button } from '@/components/Button';
 import { Loading, Notice } from '@/components/kit';
@@ -42,6 +42,7 @@ function Stopped({ problem, children }: { problem: string; children: ReactNode }
 /** Shows its children to one role. The server checks the role again on every request. */
 export function RequireRole({ role, children }: { role: Role; children: ReactNode }) {
   const { t } = useLocale();
+  const location = useLocation();
   const [state, setState] = useState<State>({ status: 'LOADING' });
 
   const load = useCallback(() => {
@@ -74,7 +75,10 @@ export function RequireRole({ role, children }: { role: Role; children: ReactNod
       </Stopped>
     );
   }
-  if (state.role === null) return <Navigate to="/login" replace />;
+  if (state.role === null) {
+    // Back to this very page after signing in, such as the EkTap app's /wallet/link?card=….
+    return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
+  }
   if (state.role === role) return children;
   const own = HOME[state.role];
   return (

@@ -41,8 +41,15 @@ function inPlainWords(message: string, lang: Lang): string {
   return message;
 }
 
+/** A page of this site to go on to after signing in, from ?next=; never another site. */
+function nextPage(params: URLSearchParams): string | null {
+  const next = params.get('next');
+  return next !== null && next.startsWith('/') && !next.startsWith('//') ? next : null;
+}
+
 export function Login() {
   const [params] = useSearchParams();
+  const next = nextPage(params);
   const navigate = useNavigate();
   const lang = useLang();
   const ne = lang === 'ne';
@@ -60,14 +67,14 @@ export function Login() {
           ? 'सर्भरले यो लगइन स्वीकार गरेन। फेरि साइन इन गर्नुहोस्।'
           : 'The server did not accept this login. Sign in again.',
       );
-    } else navigate(HOME[role].path, { replace: true });
+    } else navigate(next ?? HOME[role].path, { replace: true });
   }
 
   useEffect(() => {
     void supabase.auth.getSession().then(({ data }) => {
       if (data.session === null) return;
       fetchRole().then(
-        (role) => role !== null && navigate(HOME[role].path, { replace: true }),
+        (role) => role !== null && navigate(next ?? HOME[role].path, { replace: true }),
         () =>
           setProblem(
             ne
@@ -76,7 +83,7 @@ export function Login() {
           ),
       );
     });
-  }, [navigate, ne]);
+  }, [navigate, ne, next]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

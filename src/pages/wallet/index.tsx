@@ -5,6 +5,7 @@ import { NotFound } from '@/components/kit';
 import { useLocale } from '@/i18n/lang';
 import { Cards } from './Cards';
 import { Discount } from './Discount';
+import { LinkCard } from './LinkCard';
 import { Trips } from './Trips';
 
 export function WalletArea() {
@@ -35,6 +36,7 @@ export function WalletArea() {
         <Route index element={<Cards />} />
         <Route path="trips" element={<Trips />} />
         <Route path="discount" element={<Discount />} />
+        <Route path="link" element={<LinkCard />} />
         <Route path="*" element={<NotFound />} />
       </Route>
     </Routes>
