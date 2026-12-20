@@ -69,7 +69,7 @@ export const readerEventStatusEnum = pgEnum('reader_event_status', [
   'NO_OPEN_TRIP',
 ]);
 /** CASH is taken by an admin. The others are in server/payments.ts. */
-export const onlineProviders = ['ESEWA', 'MOCK'] as const;
+export const onlineProviders = ['ESEWA', 'KHALTI', 'MOCK'] as const;
 export const topupProviderEnum = pgEnum('topup_provider', ['CASH', ...onlineProviders]);
 export const topupStatusEnum = pgEnum('topup_status', ['PENDING', 'PAID', 'FAILED']);
 export const topupReviewEnum = pgEnum('topup_review', ['OVER_LIMIT', 'AMOUNT_DIFFERS', 'UNCLEAR']);

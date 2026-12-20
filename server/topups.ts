@@ -271,7 +271,18 @@ export async function startTopUp(
     return findTopUp(tx, eq(topups.id, id));
   });
   const returnUrl = `${origin}/api/payments/${name.toLowerCase()}/return/${row.topup.id}`;
-  return { topUp: topUp(row), checkout: provider.checkout(row.topup, returnUrl) };
+  let started: Awaited<ReturnType<PaymentProvider['checkout']>>;
+  try {
+    started = await provider.checkout(row.topup, returnUrl);
+  } catch (error) {
+    // No payment page, so nothing can be paid: the top-up must not stay pending and hold room.
+    await db.update(topups).set({ status: 'FAILED' }).where(eq(topups.id, row.topup.id));
+    throw error;
+  }
+  const { reference, ...checkout } = started;
+  if (reference === undefined) return { topUp: topUp(row), checkout };
+  await db.update(topups).set({ providerReference: reference }).where(eq(topups.id, row.topup.id));
+  return { topUp: { ...topUp(row), providerReference: reference }, checkout };
 }
 
 /**

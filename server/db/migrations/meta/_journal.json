@@ -78,6 +78,13 @@
       "when": 1797691659029,
       "tag": "0010_trust",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797724997276,
+      "tag": "0011_khalti",
+      "breakpoints": true
     }
   ]
 }

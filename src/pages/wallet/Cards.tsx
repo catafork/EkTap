@@ -48,6 +48,7 @@ const QUICK_AMOUNTS = [100, 200, 500, 1000];
 const PROVIDER_NAME: Record<OnlineProvider, Record<Lang, string>> = {
   MOCK: { en: 'Demo, no payment', ne: 'डेमो, भुक्तानी हुँदैन' },
   ESEWA: { en: 'eSewa (test shop)', ne: 'eSewa (परीक्षण पसल)' },
+  KHALTI: { en: 'Khalti (test shop)', ne: 'Khalti (परीक्षण पसल)' },
 };
 
 /** Leave for the provider's payment page, the way a form would. */
