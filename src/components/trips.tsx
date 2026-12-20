@@ -19,10 +19,10 @@ export function TripStatus({ status }: { status: TripRecord['status'] }) {
   return <Tag tone={tone}>{label[lang]}</Tag>;
 }
 
-type Props = { trips: TripRecord[]; link?: (id: string) => string };
+type Props = { trips: TripRecord[]; link?: (id: string) => string; showCompany?: boolean };
 
 /** Each trip on three short lines, the fare first: for a screen without room for the table. */
-function TripRows({ trips, link }: Props) {
+function TripRows({ trips, link, showCompany = false }: Props) {
   const { t, money, distance, dateTime } = useLocale();
   return (
     <ul className="divide-y">
@@ -42,6 +42,9 @@ function TripRows({ trips, link }: Props) {
                 </span>
               )}
             </span>
+            {showCompany && (
+              <span className="mt-1 block text-sm font-medium">{trip.operator.name}</span>
+            )}
             <span className="mt-1 flex justify-between gap-3 text-sm text-muted-foreground">
               <span className="min-w-0 truncate">
                 {dateTime(trip.startedAt)} · {trip.driver.name}
@@ -77,20 +80,21 @@ function TripRows({ trips, link }: Props) {
 }
 
 /** Trips with how each fare was shared. Give `link` where a trip has a page of its own. */
-export function TripTable({ trips, link }: Props) {
+export function TripTable({ trips, link, showCompany = false }: Props) {
   const { t, money, dateTime } = useLocale();
   const sum = (paisa: number | null) => (paisa === null ? '—' : money(paisa));
   return (
     <div className="@container">
       <div className="@4xl:hidden">
-        <TripRows trips={trips} link={link} />
+        <TripRows trips={trips} link={link} showCompany={showCompany} />
       </div>
       <div className="@max-4xl:hidden">
         <Table
-          numeric={[5, 6, 7]}
+          numeric={showCompany ? [6, 7, 8] : [5, 6, 7]}
           head={[
             t('Began', 'सुरु'),
             t('Bus', 'बस'),
+            ...(showCompany ? [t('Company', 'कम्पनी')] : []),
             t('Driver', 'चालक'),
             t('Ride', 'दूरी'),
             t('Status', 'अवस्था'),
@@ -112,6 +116,7 @@ export function TripTable({ trips, link }: Props) {
                 <Plate>{trip.vehicle.plate}</Plate>
                 <span className="mt-0.5 block text-xs text-muted-foreground">{trip.route.name}</span>
               </Cell>
+              {showCompany && <Cell>{trip.operator.name}</Cell>}
               <Cell>{trip.driver.name}</Cell>
               <Cell>
                 <RideLine metres={trip.distanceMetres} />

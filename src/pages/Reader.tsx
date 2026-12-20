@@ -17,8 +17,8 @@ export function Reader() {
         </h1>
         <p className="max-w-md text-lg text-muted-foreground">
           {ne
-            ? 'यसले बाटोको दूरी नाप्छ, प्रत्येक भाडा हिसाब गर्छ, र नेटवर्कबिना पनि दिनभर चल्छ। कमाउँदै जाँदा तपाईंको हिस्सा देखिन्छ।'
-            : 'It measures the road, works out each fare, and keeps going all day without signal. Your share shows as you earn it.'}
+            ? 'यसले बाटोको दूरी नाप्छ, प्रत्येक भाडा हिसाब गर्छ, र नेटवर्कबिना पनि दिनभर चल्छ। प्रत्येक सिंकमा तपाईंको हिस्सा अद्यावधिक हुन्छ।'
+            : 'It measures the road, works out each fare, and keeps going all day without signal. Your share updates at each sync.'}
         </p>
         <div>
           <Button asChild size="xl">

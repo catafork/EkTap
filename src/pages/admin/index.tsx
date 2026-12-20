@@ -1,18 +1,11 @@
 import { useEffect } from 'react';
 import {
-  Banknote,
   Building2,
   CircleDollarSign,
   CreditCard,
-  Flag,
   GraduationCap,
   LayoutDashboard,
-  MapPinned,
-  ReceiptText,
   Route as RouteIcon,
-  ScrollText,
-  Users,
-  Wallet,
 } from 'lucide-react';
 import { Route, Routes, useLocation } from 'react-router';
 import type { AdminOperator, AdminTopUp, AdminVerification, Anomaly } from '../../../shared/api';
@@ -66,33 +59,20 @@ export function AdminArea() {
     { path: '/admin', label: 'Overview', icon: LayoutDashboard, tab: 'Overview' },
     { path: '/admin/trips', label: 'Live trips', icon: RouteIcon, tab: 'Trips' },
     {
-      path: '/admin/anomalies',
-      label: 'Anomalies',
-      icon: Flag,
-      count: waiting?.anomalies.length,
-      tab: 'Anomalies',
-      group: 'Needs a person',
-    },
-    {
       path: '/admin/applications',
       label: 'Applications',
       icon: GraduationCap,
       count: waiting?.applications,
+      group: 'Manage',
     },
-    { path: '/admin/topups', label: 'Top-ups', icon: Wallet, count: waiting?.topUps },
-    { path: '/admin/cards', label: 'Cards', icon: CreditCard, group: 'Manage', tab: 'Cards' },
+    { path: '/admin/cards', label: 'Cards', icon: CreditCard, tab: 'Cards' },
     {
       path: '/admin/companies',
       label: 'Bus companies',
       icon: Building2,
       count: waiting?.companies,
     },
-    { path: '/admin/routes', label: 'Routes & stops', icon: MapPinned },
-    { path: '/admin/fares', label: 'Fares', icon: CircleDollarSign },
-    { path: '/admin/people', label: 'People', icon: Users },
-    { path: '/admin/payouts', label: 'Payouts', icon: Banknote, group: 'Records' },
-    { path: '/admin/concessions', label: 'Concession record', icon: ReceiptText },
-    { path: '/admin/audit', label: 'Audit log', icon: ScrollText },
+    { path: '/admin/fares', label: 'Fares', icon: CircleDollarSign, tab: 'Fares' },
   ];
 
   return (

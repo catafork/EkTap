@@ -69,6 +69,28 @@ export function buildKoshiProposals(
     throw new Error('Official Biratnagar to Dharan route not found in Koshi data file.');
   }
 
+  const routeSlabs: FareSlab[] = [];
+  for (let km = 1; km < brtDharan.distanceKm; km += 1) {
+    const rateTenThousandths =
+      km <= 35
+        ? koshi.perKmTenThousandths.localUpTo35Km
+        : koshi.perKmTenThousandths.teraiMedium35To250Km;
+    const rawPaisa = Math.round((km * 1000 * rateTenThousandths) / 100_000);
+    const farePaisa = roundToNearestRupeePaisa(rawPaisa);
+    const check = classifyFare({
+      region: 'KOSHI_BIRATNAGAR_DHARAN',
+      fromOfficialNotice: false,
+      fromGovernmentRatePerKm: true,
+      knownRegionAndTerrain: true,
+      farePaisa,
+      sourceRegion: 'KOSHI',
+    });
+    if (check.label !== 'CALCULATED' || check.farePaisa === null) {
+      throw new Error(`Unexpected label for KOSHI_BIRATNAGAR_DHARAN km ${km}.`);
+    }
+    routeSlabs.push({ upToKm: km, farePaisa: check.farePaisa });
+  }
+
   const routeCheck = classifyFare({
     region: 'KOSHI_BIRATNAGAR_DHARAN',
     fromOfficialNotice: true,
@@ -80,25 +102,27 @@ export function buildKoshiProposals(
   if (routeCheck.label !== 'OFFICIAL' || routeCheck.farePaisa === null) {
     throw new Error('Unexpected label for KOSHI_BIRATNAGAR_DHARAN.');
   }
+  routeSlabs.push({ upToKm: brtDharan.distanceKm, farePaisa: routeCheck.farePaisa });
 
   const routeProposal: ProposedFareTable = {
     id: 'koshi-biratnagar-dharan-2083-03-23',
     region: 'KOSHI_BIRATNAGAR_DHARAN',
     title: 'Biratnagar to Dharan (41 km)',
-    label: 'OFFICIAL',
+    label: 'CALCULATED',
     effectiveFrom,
     noticeDate: `${koshi.noticeDateBs} BS`,
     noticeUrl: koshi.noticeUrl,
     pdfUrl: koshi.pdfUrl,
-    slabs: [{ upToKm: brtDharan.distanceKm, farePaisa: routeCheck.farePaisa }],
+    slabs: routeSlabs,
     aboveTopSlabPaisa: routeCheck.farePaisa,
     notes: [
-      `Copied directly from Koshi 2083/03/23 PDF row ${brtDharan.id}: ${brtDharan.distanceKm} km, old Rs ${brtDharan.oldFareRupees}, new Rs ${brtDharan.fareRupees}.`,
-      'Full 41 km distance costs exactly Rs 149 (14900 paisa). Intermediate stops are not listed in the notice and were not guessed.',
-      'Applies identically in reverse (Dharan to Biratnagar). Deluxe adds 20% only with VFTC bluebook certification.',
+      `Only the full ${brtDharan.distanceKm} km fare (Rs ${brtDharan.fareRupees}) is printed in the notice (Koshi 2083/03/23 PDF row ${brtDharan.id}, old Rs ${brtDharan.oldFareRupees}).`,
+      'Slabs from 1 to 40 km are calculated from Koshi official per-km rates (Rs 3.7120/km up to 35 km, Rs 3.6117/km from 36 to 40 km) rounded to whole rupees.',
+      'Full 41 km distance and above costs exactly Rs 149 (14900 paisa). Applies identically in reverse (Dharan to Biratnagar). Deluxe adds 20% only with VFTC bluebook certification.',
     ],
     unconfirmed: [
-      'Intermediate stop fares along Biratnagar to Dharan are not listed in the official notice.',
+      'Only the full 41 km fare is printed in the official notice; intermediate 1 to 40 km fares are calculated from per-km rates.',
+      'Minimum fare for short hops (1 to 5 km) is not printed in the Koshi 2083/03/23 PDF.',
       'Super Deluxe (+44%) is not stated in the Koshi 2083/03/23 notice.',
     ],
   };

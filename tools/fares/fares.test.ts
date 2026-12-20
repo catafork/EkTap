@@ -124,6 +124,20 @@ describe('slab limits, labels, proposals, and accuracy report', () => {
         3000,
       ),
     ).toThrow(/increase strictly/i);
+
+    expect(() =>
+      validateSlabs(
+        [
+          { upToKm: 5, farePaisa: 3000 },
+          { upToKm: 10, farePaisa: 2500 },
+        ],
+        3000,
+      ),
+    ).toThrow(/cannot be less than previous slab fare/i);
+
+    expect(() =>
+      validateSlabs([{ upToKm: 5, farePaisa: 3000 }], 2500),
+    ).toThrow(/cannot be less than top slab fare/i);
   });
 
   it('labels fares honestly and never applies Kathmandu fares outside the Valley', () => {
@@ -185,9 +199,26 @@ describe('slab limits, labels, proposals, and accuracy report', () => {
     expect(local?.noticeUrl).toContain('moial.koshi.gov.np');
 
     const route = proposals.find((p) => p.region === 'KOSHI_BIRATNAGAR_DHARAN');
-    expect(route?.label).toBe('OFFICIAL');
-    expect(route?.slabs).toEqual([{ upToKm: 41, farePaisa: 14_900 }]);
+    expect(route?.label).toBe('CALCULATED');
+    expect(route?.slabs).toHaveLength(41);
     expect(route?.aboveTopSlabPaisa).toBe(14_900);
+    expect(route?.notes.join(' ')).toContain('Only the full 41 km fare');
+
+    const fareAtKm = (km: number): number => {
+      if (!route) throw new Error('Missing KOSHI_BIRATNAGAR_DHARAN proposal');
+      const slab = route.slabs.find((s) => km <= s.upToKm);
+      return slab ? slab.farePaisa : route.aboveTopSlabPaisa;
+    };
+
+    expect(fareAtKm(1)).toBe(400);
+    expect(fareAtKm(20)).toBe(7_400);
+    expect(fareAtKm(40)).toBe(14_400);
+    expect(fareAtKm(41)).toBe(14_900);
+    expect(fareAtKm(45)).toBe(14_900);
+
+    for (let km = 2; km <= 41; km += 1) {
+      expect(fareAtKm(km)).toBeGreaterThanOrEqual(fareAtKm(km - 1));
+    }
 
     for (const proposal of proposals) {
       expect(() => validateProposal(proposal)).not.toThrow();

@@ -69,9 +69,9 @@ describe('Admin Fares Proposed fares section', () => {
     expect(host.textContent).toContain('Koshi Local');
     expect(host.textContent).toContain('Koshi Biratnagar Dharan');
     expect(host.textContent).toContain('CALCULATED');
-    expect(host.textContent).toContain('OFFICIAL');
     expect(host.textContent).toContain('+Rs 9');
     expect(host.textContent).toContain('Official notice');
+    expect(host.textContent).toContain('Only the full 41 km fare');
     expect(mockPost).not.toHaveBeenCalled();
 
     const approveButtons = [...host.querySelectorAll('button')].filter(
@@ -98,10 +98,14 @@ describe('Admin Fares Proposed fares section', () => {
       '/admin/fare-tables',
       expect.objectContaining({
         region: 'KOSHI_BIRATNAGAR_DHARAN',
-        slabs: [{ upToKm: 41, farePaisa: 14_900 }],
         aboveTopSlabPaisa: 14_900,
       }),
     );
+    const submitted = mockPost.mock.calls[0]?.[1] as { slabs: { upToKm: number; farePaisa: number }[] };
+    expect(submitted.slabs).toHaveLength(41);
+    expect(submitted.slabs[0]).toEqual({ upToKm: 1, farePaisa: 400 });
+    expect(submitted.slabs[39]).toEqual({ upToKm: 40, farePaisa: 14_400 });
+    expect(submitted.slabs[40]).toEqual({ upToKm: 41, farePaisa: 14_900 });
     expect(mockReload).toHaveBeenCalledTimes(1);
   });
 

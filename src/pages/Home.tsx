@@ -366,8 +366,8 @@ export function Home() {
           </h2>
           <p className="mt-4 max-w-lg text-muted-foreground">
             {ne
-              ? 'प्रत्येक यात्राको भाडा तुरुन्तै हेर्नुहोस्, हरेक साँझ चालकलाई उनको हिस्सा दिनुहोस्, र अहिलेको दैनिक भाडा (ठेक्का) सँग तुलना गर्नुहोस्।'
-              : 'See each trip as it is charged, pay drivers their share every night, and compare it with the daily lease you charge now.'}
+              ? 'प्रत्येक यात्राको भाडा तुरुन्तै हेर्नुहोस्, EkTap ले प्रत्येक चालकको हिस्सा हिसाब गर्छ, र अहिलेको दैनिक भाडा (ठेक्का) सँग तुलना गर्नुहोस्।'
+              : 'See each trip as it is charged, EkTap works out each driver’s share, and compare it with the daily lease you charge now.'}
           </p>
           <ol className="mt-8">
             {ownerSteps.map((step, index) => (

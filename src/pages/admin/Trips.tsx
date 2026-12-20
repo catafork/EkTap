@@ -22,7 +22,7 @@ import { TripStatus, TripTable } from '@/components/trips';
 import { cardNumber, dateTime, rupees, tierName } from '@/format';
 
 /** How often the page asks for trips that were charged since it last asked. */
-const REFRESH_MS = 8_000;
+const REFRESH_MS = 3_000;
 /** How many trips stay on the page. */
 const KEPT = 100;
 
@@ -80,7 +80,7 @@ export function Trips() {
         ) : trips.length === 0 ? (
           <Empty>No trips yet. They show up here by themselves.</Empty>
         ) : (
-          <TripTable trips={trips} link={(id) => `/admin/trips/${id}`} />
+          <TripTable trips={trips} link={(id) => `/admin/trips/${id}`} showCompany />
         )}
       </Panel>
     </>

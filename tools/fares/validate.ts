@@ -15,6 +15,7 @@ export function validateSlabs(slabs: readonly FareSlab[], aboveTopSlabPaisa: num
   }
 
   let previousKm = 0;
+  let previousFarePaisa = 0;
   for (let i = 0; i < slabs.length; i += 1) {
     const slab = slabs[i];
     if (!Number.isFinite(slab.upToKm) || slab.upToKm <= previousKm) {
@@ -26,7 +27,13 @@ export function validateSlabs(slabs: readonly FareSlab[], aboveTopSlabPaisa: num
     if (slab.farePaisa < MIN_FARE_PAISA || slab.farePaisa > MAX_FARE_PAISA) {
       throw new Error(`Slab ${i + 1} farePaisa (${slab.farePaisa}) must be between Rs 1 and Rs 10,000.`);
     }
+    if (slab.farePaisa < previousFarePaisa) {
+      throw new Error(
+        `Slab ${i + 1} farePaisa (${slab.farePaisa}) cannot be less than previous slab fare (${previousFarePaisa}).`,
+      );
+    }
     previousKm = slab.upToKm;
+    previousFarePaisa = slab.farePaisa;
   }
 
   if (!Number.isSafeInteger(aboveTopSlabPaisa) || aboveTopSlabPaisa % 100 !== 0) {
@@ -34,6 +41,11 @@ export function validateSlabs(slabs: readonly FareSlab[], aboveTopSlabPaisa: num
   }
   if (aboveTopSlabPaisa < MIN_FARE_PAISA || aboveTopSlabPaisa > MAX_FARE_PAISA) {
     throw new Error(`aboveTopSlabPaisa (${aboveTopSlabPaisa}) must be between Rs 1 and Rs 10,000.`);
+  }
+  if (aboveTopSlabPaisa < previousFarePaisa) {
+    throw new Error(
+      `aboveTopSlabPaisa (${aboveTopSlabPaisa}) cannot be less than top slab fare (${previousFarePaisa}).`,
+    );
   }
 }
 

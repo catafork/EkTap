@@ -61,8 +61,8 @@ export function PayoutList({ area }: { area: Area }) {
     <>
       <PageHeader title={t('Payouts', 'भुक्तानी')}>
         {t(
-          'Every night, just after midnight, each owner and driver is paid what the day’s fares earned them.',
-          'हरेक रात १२ बजेपछि मालिक र चालकले त्यो दिनको भाडाबाट आफ्नो हिस्सा पाउँछन्।',
+          'Every night, just after midnight, EkTap works out each owner’s and driver’s share from the day’s fares.',
+          'हरेक रात १२ बजेपछि EkTap ले त्यो दिनको भाडाबाट मालिक र चालकको हिस्सा हिसाब गर्छ।',
         )}
       </PageHeader>
       <Simulated />
